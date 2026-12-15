@@ -1,8 +1,7 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
-using System.Windows.Threading;
 using GlassDock.Models;
 using GlassDock.Native;
 using GlassDock.Services;
@@ -16,17 +15,30 @@ public partial class IslandWindow : Window
     private readonly MediaService _mediaService;
     private readonly AudioService _audioService;
     private readonly BatteryService _batteryService;
-    private readonly IslandViewModel _vm = new();
+    private readonly IslandViewModel _vm;
+    private readonly Stopwatch _renderClock = new();
 
-    private readonly DispatcherTimer _hoverExpandTimer;
-    private readonly DispatcherTimer _transientResetTimer;
-    private readonly DispatcherTimer _eqTimer;
-    private readonly Random _rng = new();
+    // True second-order damped springs for Apple-style morphing with subtle overshoot
+    private readonly DampedSpring _widthSpring = new(136.0, stiffness: 320.0, dampingRatio: 0.76);
+    private readonly DampedSpring _heightSpring = new(34.0, stiffness: 320.0, dampingRatio: 0.78);
+    private readonly DampedSpring _radiusSpring = new(17.0, stiffness: 320.0, dampingRatio: 0.85);
+
+    private double _contentOpacity = 1.0;
+    private double _volumeBarCurrent = 0.5;
+    private double _volumeBarTarget = 0.5;
+    private double _eqPhase;
+    private double _lastFrameSeconds;
+
+    // Non-animation timers (hover delay & HUD auto-dismiss timestamps tracked inside vsync loop or CancellationToken!)
+    private CancellationTokenSource? _hoverCts;
+    private CancellationTokenSource? _transientCts;
 
     private bool _isPointerInside;
     private bool _isPinnedExpanded;
     private bool _isFullscreenHidden;
-    private double _eqPhase;
+    private bool _isRenderLoopAttached;
+
+    public string CurrentStatusSummary => _vm.StatusSummary;
 
     public IslandWindow(
         SettingsService settings,
@@ -41,37 +53,19 @@ public partial class IslandWindow : Window
         _audioService = audioService;
         _batteryService = batteryService;
 
+        _vm = new IslandViewModel(settings.Current);
         DataContext = _vm;
 
-        _vm.ApplyTheme(_settings.Current);
         _vm.VolumePercent = _audioService.VolumePercent;
         _vm.IsMuted = _audioService.IsMuted;
+        _volumeBarCurrent = _vm.VolumeBarFraction;
+        _volumeBarTarget = _vm.VolumeBarFraction;
+        VolumeHudScale.ScaleX = _volumeBarCurrent;
+        ExpandedVolumeScale.ScaleX = _volumeBarCurrent;
+
         _vm.HasBattery = _batteryService.HasBattery;
         _vm.BatteryPercent = _batteryService.BatteryPercent;
         _vm.BatteryIsCharging = _batteryService.IsCharging;
-
-        _hoverExpandTimer = new DispatcherTimer();
-        _hoverExpandTimer.Tick += (_, _) =>
-        {
-            _hoverExpandTimer.Stop();
-            if (_isPointerInside && _vm.Mode != IslandMode.ExpandedMedia)
-            {
-                TransitionTo(IslandMode.ExpandedMedia);
-            }
-        };
-
-        _transientResetTimer = new DispatcherTimer();
-        _transientResetTimer.Tick += (_, _) =>
-        {
-            _transientResetTimer.Stop();
-            ReturnToRestingMode();
-        };
-
-        _eqTimer = new DispatcherTimer(DispatcherPriority.Render)
-        {
-            Interval = TimeSpan.FromMilliseconds(95)
-        };
-        _eqTimer.Tick += OnEqualizerTick;
 
         _settings.SettingsChanged += OnSettingsChanged;
         _mediaService.MediaChanged += OnMediaChanged;
@@ -86,23 +80,51 @@ public partial class IslandWindow : Window
         Loaded += (_, _) =>
         {
             PositionTopCenter();
+            ApplyScaleFromSettings();
             TransitionTo(GetRestingMode(), animate: false);
             UpdateWindowVisibility();
         };
     }
 
-    private void PositionTopCenter()
+    public void PositionTopCenter()
     {
         Left = (SystemParameters.PrimaryScreenWidth - Width) / 2.0;
         Top = 0;
+    }
+
+    public void PreviewVolumeHud()
+    {
+        OnVolumeChanged(_audioService.VolumePercent > 0 ? _audioService.VolumePercent : 68, false, forceShow: true);
+    }
+
+    public void PreviewBatteryAlert()
+    {
+        int pct = _batteryService.HasBattery ? _batteryService.BatteryPercent : 88;
+        OnBatteryAlert(new BatteryAlertEventArgs(
+            "Charging",
+            $"{pct}% · Power Connected",
+            pct,
+            IsCharging: true,
+            IsLowBattery: false), forceShow: true);
+    }
+
+    private void ApplyScaleFromSettings()
+    {
+        double scale = Math.Clamp(_settings.Current.IslandPillScale, 0.85, 1.25);
+        PillScaleTransform.ScaleX = scale;
+        PillScaleTransform.ScaleY = scale;
     }
 
     private void OnSettingsChanged(AppSettings s)
     {
         Dispatcher.InvokeAsync(() =>
         {
-            _vm.ApplyTheme(s);
+            _vm.ApplySettings(s);
+            ApplyScaleFromSettings();
             UpdateWindowVisibility();
+
+            if (!s.IslandMediaEnabled && _vm.Mode == IslandMode.CompactMedia)
+                TransitionTo(IslandMode.Idle);
         });
     }
 
@@ -124,11 +146,12 @@ public partial class IslandWindow : Window
                 PositionTopCenter();
                 WindowBlurHelper.EnsureTopmostNoActivate(this);
             }
-            UpdateEqualizerState();
+            if (NeedsContinuousEqualizer())
+                AttachRenderLoop();
         }
         else
         {
-            _eqTimer.Stop();
+            DetachRenderLoop();
             if (Visibility == Visibility.Visible)
                 Hide();
         }
@@ -139,39 +162,44 @@ public partial class IslandWindow : Window
         Dispatcher.InvokeAsync(() =>
         {
             _vm.Media = info;
-            UpdateEqualizerState();
 
-            if (_vm.Mode is IslandMode.VolumeHud or IslandMode.BatteryAlert)
+            if (!_settings.Current.IslandMediaEnabled)
                 return;
 
-            if (_vm.Mode == IslandMode.ExpandedMedia)
+            if (NeedsContinuousEqualizer())
+                AttachRenderLoop();
+
+            if (_vm.Mode is IslandMode.VolumeHud or IslandMode.BatteryAlert or IslandMode.ExpandedMedia)
                 return;
 
             TransitionTo(GetRestingMode());
         });
     }
 
-    private void OnVolumeChanged(int volumePercent, bool isMuted)
+    private void OnVolumeChanged(int volumePercent, bool isMuted) =>
+        OnVolumeChanged(volumePercent, isMuted, forceShow: false);
+
+    private void OnVolumeChanged(int volumePercent, bool isMuted, bool forceShow)
     {
         Dispatcher.InvokeAsync(() =>
         {
             _vm.VolumePercent = volumePercent;
             _vm.IsMuted = isMuted;
-            UpdateExpandedVolumeFill();
+            _volumeBarTarget = _vm.VolumeBarFraction;
 
-            if (!_settings.Current.IslandEnabled || _isFullscreenHidden)
+            if (!forceShow && (!_settings.Current.IslandEnabled || !_settings.Current.IslandVolumeHudEnabled || _isFullscreenHidden))
                 return;
 
-            _transientResetTimer.Stop();
             TransitionTo(IslandMode.VolumeHud);
-            AnimateVolumeHudBar();
-
-            _transientResetTimer.Interval = TimeSpan.FromMilliseconds(2100);
-            _transientResetTimer.Start();
+            AttachRenderLoop();
+            ScheduleTransientDismiss(2100);
         });
     }
 
-    private void OnBatteryAlert(BatteryAlertEventArgs alert)
+    private void OnBatteryAlert(BatteryAlertEventArgs alert) =>
+        OnBatteryAlert(alert, forceShow: false);
+
+    private void OnBatteryAlert(BatteryAlertEventArgs alert, bool forceShow)
     {
         Dispatcher.InvokeAsync(() =>
         {
@@ -183,22 +211,38 @@ public partial class IslandWindow : Window
             _vm.BatteryIsLow = alert.IsLowBattery;
             _vm.UpdateBatteryAccent(alert.IsCharging, alert.IsLowBattery);
 
-            if (!_settings.Current.IslandEnabled || _isFullscreenHidden)
+            if (!forceShow && (!_settings.Current.IslandEnabled || !_settings.Current.IslandBatteryAlertsEnabled || _isFullscreenHidden))
                 return;
 
-            _transientResetTimer.Stop();
             TransitionTo(IslandMode.BatteryAlert);
-
-            _transientResetTimer.Interval = TimeSpan.FromMilliseconds(3200);
-            _transientResetTimer.Start();
+            ScheduleTransientDismiss(3200);
         });
+    }
+
+    private async void ScheduleTransientDismiss(int delayMs)
+    {
+        _transientCts?.Cancel();
+        _transientCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _transientCts = cts;
+
+        try
+        {
+            await Task.Delay(delayMs, cts.Token);
+            if (!cts.IsCancellationRequested)
+                ReturnToRestingMode();
+        }
+        catch (TaskCanceledException)
+        {
+            // Replaced by newer transient alert
+        }
     }
 
     private IslandMode GetRestingMode()
     {
         if (_isPinnedExpanded)
             return IslandMode.ExpandedMedia;
-        if (_vm.HasMedia && _vm.IsPlaying)
+        if (_settings.Current.IslandMediaEnabled && _vm.HasMedia && _vm.IsPlaying)
             return IslandMode.CompactMedia;
         return IslandMode.Idle;
     }
@@ -213,6 +257,7 @@ public partial class IslandWindow : Window
 
     private void TransitionTo(IslandMode mode, bool animate = true)
     {
+        bool modeChanged = _vm.Mode != mode;
         _vm.Mode = mode;
 
         if (mode == IslandMode.ExpandedMedia)
@@ -221,145 +266,205 @@ public partial class IslandWindow : Window
             _vm.HasBattery = _batteryService.HasBattery;
             _vm.BatteryPercent = _batteryService.BatteryPercent;
             _vm.BatteryIsCharging = _batteryService.IsCharging;
-            UpdateExpandedVolumeFill();
+            _volumeBarTarget = _vm.VolumeBarFraction;
         }
 
-        var (targetW, targetH, targetRadius, useSpring) = mode switch
+        var (targetW, targetH, targetR, isExpanding) = mode switch
         {
-            IslandMode.Idle => (132.0, 34.0, 17.0, false),
-            IslandMode.CompactMedia => (238.0, 38.0, 19.0, true),
-            IslandMode.ExpandedMedia => (366.0, 134.0, 28.0, true),
-            IslandMode.VolumeHud => (248.0, 42.0, 21.0, true),
-            IslandMode.BatteryAlert => (266.0, 46.0, 23.0, true),
-            _ => (132.0, 34.0, 17.0, false)
+            IslandMode.Idle => (136.0, 34.0, 17.0, false),
+            IslandMode.CompactMedia => (244.0, 38.0, 19.0, true),
+            IslandMode.ExpandedMedia => (372.0, 138.0, 28.0, true),
+            IslandMode.VolumeHud => (254.0, 42.0, 21.0, true),
+            IslandMode.BatteryAlert => (270.0, 46.0, 23.0, true),
+            _ => (136.0, 34.0, 17.0, false)
         };
+
+        // Subtle bounce/overshoot on expand (dampingRatio 0.74), crisp critically-damped settle on collapse (0.94)
+        double stiffness = isExpanding ? 320.0 : 360.0;
+        double damping = isExpanding ? 0.74 : 0.94;
+        _widthSpring.Configure(stiffness, damping);
+        _heightSpring.Configure(stiffness, damping);
+        _radiusSpring.Configure(340.0, 0.90);
 
         if (!animate)
         {
-            IslandPill.BeginAnimation(WidthProperty, null);
-            IslandPill.BeginAnimation(HeightProperty, null);
-            IslandPill.Width = targetW;
-            IslandPill.Height = targetH;
-            IslandPill.CornerRadius = new CornerRadius(targetRadius);
-            UpdateBlurRegion(targetW, targetH, targetRadius);
-            UpdateEqualizerState();
+            _widthSpring.Snap(targetW);
+            _heightSpring.Snap(targetH);
+            _radiusSpring.Snap(targetR);
+            _contentOpacity = 1.0;
+            ApplyPillVisuals();
+            ApplyBlurRegion();
+            if (NeedsContinuousEqualizer())
+                AttachRenderLoop();
             return;
         }
 
-        var duration = TimeSpan.FromMilliseconds(useSpring ? 340 : 260);
-        IEasingFunction easing = useSpring
-            ? new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.22 }
-            : new CubicEase { EasingMode = EasingMode.EaseOut };
+        _widthSpring.Target = targetW;
+        _heightSpring.Target = targetH;
+        _radiusSpring.Target = targetR;
 
-        var widthAnim = new DoubleAnimation(targetW, duration) { EasingFunction = easing };
-        var heightAnim = new DoubleAnimation(targetH, duration) { EasingFunction = easing };
+        if (modeChanged)
+        {
+            _contentOpacity = 0.0;
+            ContentHost.Opacity = 0.0;
+        }
 
-        IslandPill.CornerRadius = new CornerRadius(targetRadius);
-        IslandPill.BeginAnimation(WidthProperty, widthAnim);
-        IslandPill.BeginAnimation(HeightProperty, heightAnim);
-
-        UpdateBlurRegion(targetW, targetH, targetRadius);
-        UpdateEqualizerState();
+        AttachRenderLoop();
     }
 
-    private void UpdateBlurRegion(double pillW, double pillH, double cornerRadius)
+    private bool NeedsContinuousEqualizer() =>
+        Visibility == Visibility.Visible &&
+        _settings.Current.IslandMediaEnabled &&
+        _vm.IsPlaying &&
+        (_vm.Mode == IslandMode.CompactMedia || _vm.Mode == IslandMode.ExpandedMedia);
+
+    private void AttachRenderLoop()
+    {
+        if (_isRenderLoopAttached || Visibility != Visibility.Visible)
+            return;
+
+        _isRenderLoopAttached = true;
+        _renderClock.Restart();
+        _lastFrameSeconds = 0.0;
+        CompositionTarget.Rendering += OnRenderFrame;
+    }
+
+    private void DetachRenderLoop()
+    {
+        if (!_isRenderLoopAttached) return;
+        CompositionTarget.Rendering -= OnRenderFrame;
+        _isRenderLoopAttached = false;
+        _renderClock.Stop();
+    }
+
+    private void OnRenderFrame(object? sender, EventArgs e)
+    {
+        double now = _renderClock.Elapsed.TotalSeconds;
+        double dt = Math.Clamp(now - _lastFrameSeconds, 0.001, 0.05);
+        _lastFrameSeconds = now;
+        RenderTelemetry.RecordFrame("Island", dt);
+
+        bool anyMoving = false;
+
+        if (_widthSpring.Step(dt, 0.15, 0.6)) anyMoving = true;
+        if (_heightSpring.Step(dt, 0.15, 0.6)) anyMoving = true;
+        if (_radiusSpring.Step(dt, 0.1, 0.5)) anyMoving = true;
+
+        if (SpringPhysics.StepExponential(ref _contentOpacity, 1.0, 14.0, dt, 0.008))
+            anyMoving = true;
+
+        if (SpringPhysics.StepExponential(ref _volumeBarCurrent, _volumeBarTarget, 20.0, dt, 0.002))
+            anyMoving = true;
+
+        ApplyPillVisuals();
+
+        // Smooth GPU ScaleTransform equalizer bars (runs only when playing media)
+        if (NeedsContinuousEqualizer())
+        {
+            _eqPhase += dt * 7.2;
+            double s1 = 0.28 + 0.72 * Math.Abs(Math.Sin(_eqPhase * 1.00 + 0.2));
+            double s2 = 0.28 + 0.72 * Math.Abs(Math.Sin(_eqPhase * 1.37 + 1.1));
+            double s3 = 0.28 + 0.72 * Math.Abs(Math.Sin(_eqPhase * 0.89 + 2.4));
+            double s4 = 0.28 + 0.72 * Math.Abs(Math.Sin(_eqPhase * 1.21 + 3.6));
+
+            EqScale1.ScaleY = s1;
+            EqScale2.ScaleY = s2;
+            EqScale3.ScaleY = s3;
+            EqScale4.ScaleY = s4;
+
+            ExpEqScale1.ScaleY = s1;
+            ExpEqScale2.ScaleY = s2;
+            ExpEqScale3.ScaleY = s3;
+            ExpEqScale4.ScaleY = s4;
+
+            anyMoving = true;
+        }
+
+        if (!anyMoving)
+        {
+            DetachRenderLoop();
+            ApplyBlurRegion();
+        }
+    }
+
+    private void ApplyPillVisuals()
+    {
+        double w = Math.Max(60.0, _widthSpring.Value);
+        double h = Math.Max(26.0, _heightSpring.Value);
+        double r = Math.Clamp(_radiusSpring.Value, 12.0, Math.Min(w, h) * 0.5);
+
+        IslandPill.Width = w;
+        IslandPill.Height = h;
+        var cr = new CornerRadius(r);
+        IslandPill.CornerRadius = cr;
+        GlowRim.CornerRadius = cr;
+        ContentHost.Opacity = _contentOpacity;
+        VolumeHudScale.ScaleX = Math.Clamp(_volumeBarCurrent, 0.0, 1.0);
+        ExpandedVolumeScale.ScaleX = Math.Clamp(_volumeBarCurrent, 0.0, 1.0);
+    }
+
+    private void ApplyBlurRegion()
     {
         if (!IsLoaded || Visibility != Visibility.Visible) return;
-        double pillLeft = (Width - pillW) / 2.0;
+        double scale = Math.Clamp(_settings.Current.IslandPillScale, 0.85, 1.25);
+        double w = IslandPill.Width * scale;
+        double h = IslandPill.Height * scale;
+        double r = IslandPill.CornerRadius.TopLeft * scale;
+        double pillLeft = (Width - w) / 2.0;
         double pillTop = IslandPill.Margin.Top;
-        WindowBlurHelper.ApplyRoundedBlurRegion(this, new Rect(pillLeft, pillTop, pillW, pillH), cornerRadius);
+        WindowBlurHelper.ApplyRoundedBlurRegion(this, new Rect(pillLeft, pillTop, w, h), r);
     }
 
-    private void AnimateVolumeHudBar()
-    {
-        double trackW = VolumeBarTrack.ActualWidth > 10 ? VolumeBarTrack.ActualWidth : 136.0;
-        double targetFill = trackW * _vm.VolumeBarFraction;
-
-        var anim = new DoubleAnimation(targetFill, TimeSpan.FromMilliseconds(150))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        };
-        VolumeBarFill.BeginAnimation(WidthProperty, anim);
-    }
-
-    private void UpdateExpandedVolumeFill()
-    {
-        // Expanded card volume bar width (~210px track)
-        ExpandedVolumeFill.Width = Math.Round(210.0 * _vm.VolumeBarFraction);
-    }
-
-    private void UpdateEqualizerState()
-    {
-        bool shouldAnimate = Visibility == Visibility.Visible &&
-                             _vm.IsPlaying &&
-                             (_vm.Mode == IslandMode.CompactMedia || _vm.Mode == IslandMode.ExpandedMedia);
-
-        if (shouldAnimate && !_eqTimer.IsEnabled)
-            _eqTimer.Start();
-        else if (!shouldAnimate && _eqTimer.IsEnabled)
-            _eqTimer.Stop();
-    }
-
-    private void OnEqualizerTick(object? sender, EventArgs e)
-    {
-        _eqPhase += 0.55;
-        double h1 = 5 + 9 * Math.Abs(Math.Sin(_eqPhase + 0.0)) * (0.75 + _rng.NextDouble() * 0.25);
-        double h2 = 5 + 10 * Math.Abs(Math.Sin(_eqPhase + 1.1)) * (0.75 + _rng.NextDouble() * 0.25);
-        double h3 = 5 + 9 * Math.Abs(Math.Sin(_eqPhase + 2.3)) * (0.75 + _rng.NextDouble() * 0.25);
-        double h4 = 5 + 10 * Math.Abs(Math.Sin(_eqPhase + 3.4)) * (0.75 + _rng.NextDouble() * 0.25);
-
-        EqBar1.Height = h1;
-        EqBar2.Height = h2;
-        EqBar3.Height = h3;
-        EqBar4.Height = h4;
-
-        ExpEqBar1.Height = h1 + 2;
-        ExpEqBar2.Height = h2 + 2;
-        ExpEqBar3.Height = h3 + 2;
-        ExpEqBar4.Height = h4 + 2;
-    }
-
-    private void OnPillMouseEnter(object sender, MouseEventArgs e)
+    private async void OnPillMouseEnter(object sender, MouseEventArgs e)
     {
         _isPointerInside = true;
-        _transientResetTimer.Stop();
+        _transientCts?.Cancel();
+
+        _hoverCts?.Cancel();
+        _hoverCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _hoverCts = cts;
 
         int delay = _settings.Current.IslandHoverExpandDelayMs;
         if (delay <= 0)
         {
             TransitionTo(IslandMode.ExpandedMedia);
+            return;
         }
-        else
+
+        try
         {
-            _hoverExpandTimer.Interval = TimeSpan.FromMilliseconds(delay);
-            _hoverExpandTimer.Start();
+            await Task.Delay(delay, cts.Token);
+            if (!cts.IsCancellationRequested && _isPointerInside && _vm.Mode != IslandMode.ExpandedMedia)
+                TransitionTo(IslandMode.ExpandedMedia);
+        }
+        catch (TaskCanceledException)
+        {
+            // Pointer left before delay elapsed
         }
     }
 
     private void OnPillMouseLeave(object sender, MouseEventArgs e)
     {
         _isPointerInside = false;
-        _hoverExpandTimer.Stop();
+        _hoverCts?.Cancel();
 
         if (!_isPinnedExpanded)
-        {
             ReturnToRestingMode();
-        }
     }
 
     private void OnPillClick(object sender, MouseButtonEventArgs e)
     {
-        // Avoid toggling collapse when clicking media buttons inside the card
         if (e.OriginalSource is DependencyObject dep && IsInsideButton(dep))
             return;
 
-        _hoverExpandTimer.Stop();
-        _transientResetTimer.Stop();
+        _hoverCts?.Cancel();
+        _transientCts?.Cancel();
 
         if (_vm.Mode == IslandMode.ExpandedMedia)
         {
             _isPinnedExpanded = false;
-            TransitionTo(_vm.HasMedia && _vm.IsPlaying ? IslandMode.CompactMedia : IslandMode.Idle);
+            TransitionTo(GetRestingMode());
         }
         else
         {
@@ -400,9 +505,11 @@ public partial class IslandWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
-        _hoverExpandTimer.Stop();
-        _transientResetTimer.Stop();
-        _eqTimer.Stop();
+        DetachRenderLoop();
+        _hoverCts?.Cancel();
+        _hoverCts?.Dispose();
+        _transientCts?.Cancel();
+        _transientCts?.Dispose();
         _settings.SettingsChanged -= OnSettingsChanged;
         _mediaService.MediaChanged -= OnMediaChanged;
         _audioService.VolumeChanged -= OnVolumeChanged;

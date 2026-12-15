@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
-using System.Windows;
 using System.Windows.Media;
 using GlassDock.Models;
 using GlassDock.Services;
@@ -21,13 +20,38 @@ public sealed class IslandViewModel : INotifyPropertyChanged
     private bool _hasBattery;
     private string _currentTimeText = DateTime.Now.ToString("h:mm tt");
     private string _currentDateText = DateTime.Now.ToString("ddd, MMM d");
-
-    private Brush _pillSurfaceBrush = Brushes.Black;
-    private Brush _pillBorderBrush = Brushes.Transparent;
-    private Brush _pillSheenBrush = Brushes.Transparent;
-    private Brush _primaryTextBrush = Brushes.White;
-    private Brush _secondaryTextBrush = Brushes.LightGray;
+    private GlassPalette _palette;
     private Brush _batteryAccentBrush = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+
+    public IslandViewModel(AppSettings initialSettings)
+    {
+        _palette = ThemeHelper.BuildPalette(initialSettings, isIsland: true);
+    }
+
+    public GlassPalette Palette
+    {
+        get => _palette;
+        private set
+        {
+            _palette = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(PillSurfaceBrush));
+            OnPropertyChanged(nameof(PillBorderBrush));
+            OnPropertyChanged(nameof(PillSheenBrush));
+            OnPropertyChanged(nameof(GlowBorderBrush));
+            OnPropertyChanged(nameof(PrimaryTextBrush));
+            OnPropertyChanged(nameof(SecondaryTextBrush));
+            OnPropertyChanged(nameof(AccentBrush));
+        }
+    }
+
+    public Brush PillSurfaceBrush => _palette.SurfaceBrush;
+    public Brush PillBorderBrush => _palette.BorderBrush;
+    public Brush PillSheenBrush => _palette.TopSheenBrush;
+    public Brush GlowBorderBrush => _palette.GlowBorderBrush;
+    public Brush PrimaryTextBrush => _palette.PrimaryTextBrush;
+    public Brush SecondaryTextBrush => _palette.SecondaryTextBrush;
+    public Brush AccentBrush => _palette.IndicatorBrush;
 
     public IslandMode Mode
     {
@@ -43,9 +67,19 @@ public sealed class IslandViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(IsBatteryAlert));
                 OnPropertyChanged(nameof(ShowExpandedMedia));
                 OnPropertyChanged(nameof(ShowExpandedIdleStatus));
+                OnPropertyChanged(nameof(StatusSummary));
             }
         }
     }
+
+    public string StatusSummary => _mode switch
+    {
+        IslandMode.CompactMedia => $"Playing · {TrackTitle}",
+        IslandMode.ExpandedMedia => HasMedia ? $"Expanded · {TrackTitle}" : "Expanded · Status",
+        IslandMode.VolumeHud => $"Volume · {VolumeText}",
+        IslandMode.BatteryAlert => BatteryTitle,
+        _ => "Idle"
+    };
 
     public bool IsIdle => _mode == IslandMode.Idle;
     public bool IsCompactMedia => _mode == IslandMode.CompactMedia;
@@ -63,7 +97,6 @@ public sealed class IslandViewModel : INotifyPropertyChanged
             if (SetField(ref _media, value))
             {
                 OnPropertyChanged(nameof(HasMedia));
-                OnPropertyChanged(nameof(HasThumbnail));
                 OnPropertyChanged(nameof(IsPlaying));
                 OnPropertyChanged(nameof(TrackTitle));
                 OnPropertyChanged(nameof(TrackArtist));
@@ -71,12 +104,12 @@ public sealed class IslandViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(AlbumArt));
                 OnPropertyChanged(nameof(ShowExpandedMedia));
                 OnPropertyChanged(nameof(ShowExpandedIdleStatus));
+                OnPropertyChanged(nameof(StatusSummary));
             }
         }
     }
 
     public bool HasMedia => _media.HasMedia;
-    public bool HasThumbnail => _media.Thumbnail != null;
     public bool IsPlaying => _media.IsPlaying;
     public string TrackTitle => string.IsNullOrWhiteSpace(_media.Title) ? "Nothing Playing" : _media.Title;
     public string TrackArtist => string.IsNullOrWhiteSpace(_media.Artist) ? _media.SourceApp : _media.Artist;
@@ -176,36 +209,6 @@ public sealed class IslandViewModel : INotifyPropertyChanged
         set => SetField(ref _currentDateText, value);
     }
 
-    public Brush PillSurfaceBrush
-    {
-        get => _pillSurfaceBrush;
-        private set => SetField(ref _pillSurfaceBrush, value);
-    }
-
-    public Brush PillBorderBrush
-    {
-        get => _pillBorderBrush;
-        private set => SetField(ref _pillBorderBrush, value);
-    }
-
-    public Brush PillSheenBrush
-    {
-        get => _pillSheenBrush;
-        private set => SetField(ref _pillSheenBrush, value);
-    }
-
-    public Brush PrimaryTextBrush
-    {
-        get => _primaryTextBrush;
-        private set => SetField(ref _primaryTextBrush, value);
-    }
-
-    public Brush SecondaryTextBrush
-    {
-        get => _secondaryTextBrush;
-        private set => SetField(ref _secondaryTextBrush, value);
-    }
-
     public Brush BatteryAccentBrush
     {
         get => _batteryAccentBrush;
@@ -229,65 +232,9 @@ public sealed class IslandViewModel : INotifyPropertyChanged
         CurrentDateText = now.ToString("ddd, MMM d");
     }
 
-    public void ApplyTheme(AppSettings s)
+    public void ApplySettings(AppSettings s)
     {
-        bool isDark = !string.Equals(s.GlassTheme, "Light", StringComparison.OrdinalIgnoreCase);
-        // Dynamic Island looks sleekest slightly more opaque than the dock while still honoring GlassOpacity
-        byte alpha = (byte)Math.Clamp((int)Math.Round((s.GlassOpacity + 0.16) * 255), 145, 250);
-
-        if (isDark)
-        {
-            var bg = new LinearGradientBrush(
-                Color.FromArgb(alpha, 16, 18, 26),
-                Color.FromArgb((byte)Math.Min(255, alpha + 8), 8, 10, 15),
-                90);
-            bg.Freeze();
-            PillSurfaceBrush = bg;
-
-            var border = new SolidColorBrush(Color.FromArgb(54, 255, 255, 255));
-            border.Freeze();
-            PillBorderBrush = border;
-
-            var sheen = new LinearGradientBrush(
-                Color.FromArgb(30, 255, 255, 255),
-                Color.FromArgb(0, 255, 255, 255),
-                90);
-            sheen.Freeze();
-            PillSheenBrush = sheen;
-
-            PrimaryTextBrush = Brushes.White;
-            var sec = new SolidColorBrush(Color.FromArgb(180, 203, 213, 225));
-            sec.Freeze();
-            SecondaryTextBrush = sec;
-        }
-        else
-        {
-            var bg = new LinearGradientBrush(
-                Color.FromArgb(alpha, 246, 248, 254),
-                Color.FromArgb((byte)Math.Min(255, alpha + 8), 228, 234, 246),
-                90);
-            bg.Freeze();
-            PillSurfaceBrush = bg;
-
-            var border = new SolidColorBrush(Color.FromArgb(155, 255, 255, 255));
-            border.Freeze();
-            PillBorderBrush = border;
-
-            var sheen = new LinearGradientBrush(
-                Color.FromArgb(85, 255, 255, 255),
-                Color.FromArgb(0, 255, 255, 255),
-                90);
-            sheen.Freeze();
-            PillSheenBrush = sheen;
-
-            var pri = new SolidColorBrush(Color.FromRgb(15, 23, 42));
-            pri.Freeze();
-            PrimaryTextBrush = pri;
-
-            var sec = new SolidColorBrush(Color.FromRgb(71, 85, 105));
-            sec.Freeze();
-            SecondaryTextBrush = sec;
-        }
+        Palette = ThemeHelper.BuildPalette(s, isIsland: true);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

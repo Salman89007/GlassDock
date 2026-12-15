@@ -14,13 +14,16 @@ public sealed class DockAppService : IDisposable
 {
     private readonly SettingsService _settings;
     private readonly MagicLampService _magicLamp;
-    private readonly DispatcherTimer _refreshTimer;
+    private readonly DispatcherTimer _windowPollTimer;
     private readonly ImageSource _fallbackIcon;
 
     private IntPtr _lastExternalForegroundHwnd = IntPtr.Zero;
     private bool _disposed;
 
     public ObservableCollection<DockItem> Items { get; } = new();
+
+    public int RunningAppsCount => Items.Count(i => !i.IsSeparator && i.IsRunning);
+    public int PinnedAppsCount => _settings.Current.PinnedApps.Count;
 
     public event Action? ItemsLayoutChanged;
 
@@ -30,14 +33,14 @@ public sealed class DockAppService : IDisposable
         _magicLamp = magicLamp;
         _fallbackIcon = CreateFallbackAppIcon();
 
-        _refreshTimer = new DispatcherTimer(DispatcherPriority.Background)
+        _windowPollTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
             Interval = TimeSpan.FromMilliseconds(550)
         };
-        _refreshTimer.Tick += (_, _) => RefreshRunningWindows();
+        _windowPollTimer.Tick += (_, _) => RefreshRunningWindows();
 
         RebuildFromSettings();
-        _refreshTimer.Start();
+        _windowPollTimer.Start();
     }
 
     public void Reload()
@@ -47,9 +50,21 @@ public sealed class DockAppService : IDisposable
         RefreshRunningWindows();
     }
 
+    public void ApplyItemBaseMetrics(double baseSize, double spacing)
+    {
+        double halfSpacing = spacing * 0.5;
+        foreach (var item in Items)
+        {
+            item.BaseSize = baseSize;
+            item.HalfSpacing = halfSpacing;
+        }
+    }
+
     public void RebuildFromSettings()
     {
         double baseSize = _settings.Current.DockIconSize;
+        double halfSpacing = _settings.Current.DockIconSpacing * 0.5;
+
         var existingById = Items
             .Where(i => !i.IsSeparator)
             .ToDictionary(i => i.Id, StringComparer.OrdinalIgnoreCase);
@@ -67,7 +82,8 @@ public sealed class DockAppService : IDisposable
                 existing.Arguments = pinned.Arguments;
                 existing.WorkingDirectory = pinned.WorkingDirectory;
                 existing.IconPath = pinned.IconPath;
-                existing.CurrentSize = baseSize;
+                existing.BaseSize = baseSize;
+                existing.HalfSpacing = halfSpacing;
                 if (existing.Icon == null)
                     existing.Icon = ResolveIcon(pinned.IconPath, pinned.ExecutablePath, IntPtr.Zero);
                 newOrder.Add(existing);
@@ -86,7 +102,8 @@ public sealed class DockAppService : IDisposable
                     IconPath = pinned.IconPath,
                     Icon = ResolveIcon(pinned.IconPath, pinned.ExecutablePath, IntPtr.Zero),
                     IsPinned = true,
-                    CurrentSize = baseSize
+                    BaseSize = baseSize,
+                    HalfSpacing = halfSpacing
                 };
                 newOrder.Add(item);
             }
@@ -109,7 +126,6 @@ public sealed class DockAppService : IDisposable
         if (fg != null)
             _lastExternalForegroundHwnd = fg.Hwnd;
 
-        // Group running windows by normalized exe path (or HWND if exe path unavailable)
         var grouped = new Dictionary<string, List<RunningWindowInfo>>(StringComparer.OrdinalIgnoreCase);
         foreach (var win in running)
         {
@@ -127,8 +143,8 @@ public sealed class DockAppService : IDisposable
 
         bool structureChanged = false;
         double baseSize = _settings.Current.DockIconSize;
+        double halfSpacing = _settings.Current.DockIconSpacing * 0.5;
 
-        // 1. Update pinned items with running state
         var matchedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in Items.Where(i => i.IsPinned))
         {
@@ -147,12 +163,10 @@ public sealed class DockAppService : IDisposable
             }
         }
 
-        // 2. Sync unpinned running items
         var existingUnpinned = Items
             .Where(i => !i.IsPinned && !i.IsSeparator)
             .ToDictionary(i => i.Id, StringComparer.OrdinalIgnoreCase);
 
-        // Remove closed unpinned items
         for (int i = Items.Count - 1; i >= 0; i--)
         {
             var item = Items[i];
@@ -163,7 +177,6 @@ public sealed class DockAppService : IDisposable
             }
         }
 
-        // Add or update active unpinned items
         foreach (var (key, wins) in grouped)
         {
             if (matchedKeys.Contains(key))
@@ -183,7 +196,8 @@ public sealed class DockAppService : IDisposable
                     ExecutablePath = first.ExecutablePath,
                     Icon = ResolveIcon(null, first.ExecutablePath, first.Hwnd),
                     IsPinned = false,
-                    CurrentSize = baseSize
+                    BaseSize = baseSize,
+                    HalfSpacing = halfSpacing
                 };
                 UpdateItemFromWindows(item, wins);
                 Items.Add(item);
@@ -191,7 +205,6 @@ public sealed class DockAppService : IDisposable
             }
         }
 
-        // 3. Ensure separator exists between pinned and unpinned sections only when both exist
         bool hasPinned = Items.Any(i => i.IsPinned);
         bool hasUnpinned = Items.Any(i => !i.IsPinned && !i.IsSeparator);
         var separator = Items.FirstOrDefault(i => i.IsSeparator);
@@ -248,7 +261,6 @@ public sealed class DockAppService : IDisposable
             return;
         }
 
-        // Pick foreground window if one belongs to this app, otherwise first window
         IntPtr currentFg = Win32Native.GetForegroundWindow();
         IntPtr activeMatch = item.WindowHandles.FirstOrDefault(h => h == currentFg || h == _lastExternalForegroundHwnd);
         IntPtr targetHwnd = activeMatch != IntPtr.Zero ? activeMatch : item.PrimaryHwnd;
@@ -303,16 +315,14 @@ public sealed class DockAppService : IDisposable
         }
         catch
         {
-            // Ignore failed launches (e.g., deleted exe or cancelled UAC)
+            // Ignore launch failures
         }
     }
 
     public void CloseItemWindows(DockItem item)
     {
         foreach (var hwnd in item.WindowHandles.ToList())
-        {
             WindowEnumerator.CloseWindow(hwnd);
-        }
     }
 
     public void TogglePin(DockItem item)
@@ -334,6 +344,30 @@ public sealed class DockAppService : IDisposable
         {
             PinExecutable(item.ExecutablePath, item.Title, item.Arguments, item.WorkingDirectory, item.IconPath);
         }
+    }
+
+    public void RemovePinnedAppAt(int index)
+    {
+        if (index < 0 || index >= _settings.Current.PinnedApps.Count)
+            return;
+
+        _settings.Update(s => s.PinnedApps.RemoveAt(index));
+        RebuildFromSettings();
+    }
+
+    public void MovePinnedApp(int oldIndex, int newIndex)
+    {
+        int count = _settings.Current.PinnedApps.Count;
+        if (oldIndex < 0 || oldIndex >= count || newIndex < 0 || newIndex >= count || oldIndex == newIndex)
+            return;
+
+        _settings.Update(s =>
+        {
+            var entry = s.PinnedApps[oldIndex];
+            s.PinnedApps.RemoveAt(oldIndex);
+            s.PinnedApps.Insert(newIndex, entry);
+        });
+        RebuildFromSettings();
     }
 
     public bool TryPinDroppedFile(string filePath)
@@ -393,6 +427,9 @@ public sealed class DockAppService : IDisposable
         }
     }
 
+    public ImageSource GetIconForEntry(PinnedAppEntry entry) =>
+        ResolveIcon(entry.IconPath, entry.ExecutablePath, IntPtr.Zero);
+
     private ImageSource ResolveIcon(string? iconPath, string? exePath, IntPtr hwnd)
     {
         ImageSource? icon = null;
@@ -451,6 +488,6 @@ public sealed class DockAppService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _refreshTimer.Stop();
+        _windowPollTimer.Stop();
     }
 }

@@ -2,23 +2,40 @@ namespace GlassDock.Models;
 
 public sealed class AppSettings
 {
+    // Dock Studio
     public bool DockEnabled { get; set; } = true;
     public double DockIconSize { get; set; } = 50.0;
-    public double DockMagnificationScale { get; set; } = 1.55;
+    public double DockMagnificationScale { get; set; } = 1.62;
+    public double DockMagnificationRadius { get; set; } = 2.6; // multiplier of icon size
+    public double DockIconSpacing { get; set; } = 8.0;
+    public string DockPosition { get; set; } = "BottomCenter"; // BottomCenter, BottomLeft, BottomRight
     public bool DockAutoHide { get; set; } = false;
     public int DockAutoHideDelayMs { get; set; } = 320;
 
+    // Magic Lamp (Genie)
     public bool MagicLampEnabled { get; set; } = true;
-    public int MagicLampDurationMs { get; set; } = 420;
+    public int MagicLampDurationMs { get; set; } = 460;
+    public double MagicLampCurveTension { get; set; } = 1.0; // 0.7 (Soft) .. 1.4 (Dramatic)
 
+    // Dynamic Island
     public bool IslandEnabled { get; set; } = true;
-    public int IslandHoverExpandDelayMs { get; set; } = 220;
+    public bool IslandMediaEnabled { get; set; } = true;
+    public bool IslandVolumeHudEnabled { get; set; } = true;
+    public bool IslandBatteryAlertsEnabled { get; set; } = true;
+    public int IslandHoverExpandDelayMs { get; set; } = 180;
+    public double IslandPillScale { get; set; } = 1.0; // 0.85 .. 1.25
 
-    public string GlassTheme { get; set; } = "Dark"; // "Dark" or "Light"
+    // Appearance
+    public string GlassTheme { get; set; } = "Dark"; // Dark, Light, Auto
     public double GlassOpacity { get; set; } = 0.74;
+    public double DockCornerRadius { get; set; } = 22.0;
+    public string AccentTintHex { get; set; } = "#60A5FA";
+    public double BorderGlowIntensity { get; set; } = 0.55; // 0.0 .. 1.0
 
+    // System & Startup
     public bool HideInFullscreen { get; set; } = true;
     public bool LaunchOnStartup { get; set; } = false;
+    public bool StartMinimizedToTray { get; set; } = false;
 
     public List<PinnedAppEntry> PinnedApps { get; set; } = new();
 
@@ -29,16 +46,28 @@ public sealed class AppSettings
             DockEnabled = DockEnabled,
             DockIconSize = DockIconSize,
             DockMagnificationScale = DockMagnificationScale,
+            DockMagnificationRadius = DockMagnificationRadius,
+            DockIconSpacing = DockIconSpacing,
+            DockPosition = DockPosition,
             DockAutoHide = DockAutoHide,
             DockAutoHideDelayMs = DockAutoHideDelayMs,
             MagicLampEnabled = MagicLampEnabled,
             MagicLampDurationMs = MagicLampDurationMs,
+            MagicLampCurveTension = MagicLampCurveTension,
             IslandEnabled = IslandEnabled,
+            IslandMediaEnabled = IslandMediaEnabled,
+            IslandVolumeHudEnabled = IslandVolumeHudEnabled,
+            IslandBatteryAlertsEnabled = IslandBatteryAlertsEnabled,
             IslandHoverExpandDelayMs = IslandHoverExpandDelayMs,
+            IslandPillScale = IslandPillScale,
             GlassTheme = GlassTheme,
             GlassOpacity = GlassOpacity,
+            DockCornerRadius = DockCornerRadius,
+            AccentTintHex = AccentTintHex,
+            BorderGlowIntensity = BorderGlowIntensity,
             HideInFullscreen = HideInFullscreen,
             LaunchOnStartup = LaunchOnStartup,
+            StartMinimizedToTray = StartMinimizedToTray,
             PinnedApps = PinnedApps.Select(p => p.Clone()).ToList()
         };
     }

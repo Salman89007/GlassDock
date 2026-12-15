@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Threading;
 using GlassDock.Native;
 using GlassDock.Services;
+using GlassDock.ViewModels;
 using GlassDock.Views;
 using Microsoft.Win32;
 
@@ -9,9 +10,13 @@ namespace GlassDock;
 
 public partial class App : Application
 {
-    private const string SingleInstanceMutexName = @"Global\GlassDock_SingleInstance_v1";
+    private const string SingleInstanceMutexName = @"Local\GlassDock_SingleInstance_v2";
+    private const string ShowDashboardEventName = @"Local\GlassDock_ShowDashboard_v2";
 
     private Mutex? _singleInstanceMutex;
+    private EventWaitHandle? _showDashboardEvent;
+    private CancellationTokenSource? _ipcCts;
+
     private SettingsService? _settingsService;
     private MagicLampService? _magicLampService;
     private DockAppService? _dockAppService;
@@ -20,26 +25,44 @@ public partial class App : Application
     private BatteryService? _batteryService;
     private TrayIconService? _trayIconService;
 
+    private MainViewModel? _mainViewModel;
+    private MainWindow? _mainWindow;
     private DockWindow? _dockWindow;
     private IslandWindow? _islandWindow;
-    private SettingsWindow? _settingsWindow;
-    private DispatcherTimer? _fullscreenTimer;
+    private DispatcherTimer? _fullscreenPollTimer;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            WriteCrashLog(args.ExceptionObject?.ToString() ?? "Unknown AppDomain exception");
+        };
+        DispatcherUnhandledException += (_, args) =>
+        {
+            WriteCrashLog(args.Exception.ToString());
+        };
+
         base.OnStartup(e);
 
         _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
         if (!createdNew)
         {
-            MessageBox.Show(
-                "GlassDock is already running in the system tray.",
-                "GlassDock",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
+            // Signal the already-running instance to open its Dashboard window
+            try
+            {
+                if (EventWaitHandle.TryOpenExisting(ShowDashboardEventName, out var existingEvent))
+                {
+                    existingEvent.Set();
+                    existingEvent.Dispose();
+                }
+            }
+            catch { }
+
             Shutdown();
             return;
         }
+
+        StartSecondInstanceListener();
 
         _settingsService = new SettingsService();
         _magicLampService = new MagicLampService(_settingsService);
@@ -51,27 +74,71 @@ public partial class App : Application
         _dockWindow = new DockWindow(_settingsService, _dockAppService);
         _islandWindow = new IslandWindow(_settingsService, _mediaService, _audioService, _batteryService);
 
+        _mainViewModel = new MainViewModel(
+            _settingsService,
+            _dockAppService,
+            _magicLampService,
+            () => _dockWindow,
+            () => _islandWindow,
+            () => _mainWindow);
+
+        _mainWindow = new MainWindow(_mainViewModel, _settingsService);
+
         if (_settingsService.Current.DockEnabled)
             _dockWindow.Show();
 
         if (_settingsService.Current.IslandEnabled)
             _islandWindow.Show();
 
+        if (!_settingsService.Current.StartMinimizedToTray)
+            _mainWindow.Show();
+
         _trayIconService = new TrayIconService(_settingsService);
-        _trayIconService.OpenSettingsRequested += OpenSettings;
+        _trayIconService.OpenDashboardRequested += OpenDashboard;
+        _trayIconService.TestMagicLampRequested += () =>
+        {
+            OpenDashboard();
+            _ = _mainViewModel?.TestMagicLampAsync();
+        };
         _trayIconService.ReloadDockRequested += () => _dockAppService?.Reload();
         _trayIconService.ExitRequested += () => Shutdown();
 
-        _fullscreenTimer = new DispatcherTimer(DispatcherPriority.Background)
+        // Background fullscreen poll (not a UI animation timer)
+        _fullscreenPollTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
             Interval = TimeSpan.FromMilliseconds(550)
         };
-        _fullscreenTimer.Tick += OnFullscreenCheckTick;
-        _fullscreenTimer.Start();
+        _fullscreenPollTimer.Tick += OnFullscreenCheckTick;
+        _fullscreenPollTimer.Start();
 
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
         await _mediaService.InitializeAsync();
+    }
+
+    private void StartSecondInstanceListener()
+    {
+        _showDashboardEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowDashboardEventName);
+        _ipcCts = new CancellationTokenSource();
+        var token = _ipcCts.Token;
+
+        Task.Run(() =>
+        {
+            var handles = new[] { _showDashboardEvent, token.WaitHandle };
+            while (!token.IsCancellationRequested)
+            {
+                int idx = WaitHandle.WaitAny(handles);
+                if (idx == 0)
+                {
+                    Dispatcher.InvokeAsync(OpenDashboard);
+                }
+                else
+                {
+                    break;
+                }
+            }
+        }, token);
     }
 
     private void OnFullscreenCheckTick(object? sender, EventArgs e)
@@ -87,43 +154,57 @@ public partial class App : Application
     {
         Dispatcher.InvokeAsync(() =>
         {
-            if (_dockWindow != null && _settingsService?.Current.DockEnabled == true)
-            {
-                _dockWindow.UpdateWindowVisibility();
-            }
-            if (_islandWindow != null && _settingsService?.Current.IslandEnabled == true)
-            {
-                _islandWindow.Left = (SystemParameters.PrimaryScreenWidth - _islandWindow.Width) / 2.0;
-                _islandWindow.Top = 0;
-            }
+            _dockWindow?.PositionStageOnPrimaryMonitor();
+            _islandWindow?.PositionTopCenter();
         });
     }
 
-    private void OpenSettings()
+    private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
     {
-        if (_settingsService == null) return;
-
-        if (_settingsWindow == null || !_settingsWindow.IsLoaded)
+        if (e.Category == UserPreferenceCategory.General &&
+            _settingsService?.Current.GlassTheme == "Auto")
         {
-            _settingsWindow = new SettingsWindow(_settingsService);
-            _settingsWindow.Closed += (_, _) => _settingsWindow = null;
-            _settingsWindow.Show();
+            Dispatcher.InvokeAsync(() => _settingsService.Save(raiseEvent: true));
         }
-        else
+    }
+
+    private void OpenDashboard()
+    {
+        _mainWindow?.ShowAndActivate();
+    }
+
+    private static void WriteCrashLog(string text)
+    {
+        try
         {
-            _settingsWindow.RefreshState();
-            if (_settingsWindow.WindowState == WindowState.Minimized)
-                _settingsWindow.WindowState = WindowState.Normal;
-            _settingsWindow.Activate();
+            string dir = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "GlassDock");
+            System.IO.Directory.CreateDirectory(dir);
+            System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "crash.log"), text);
+        }
+        catch
+        {
+            try
+            {
+                System.IO.File.WriteAllText(
+                    System.IO.Path.Combine(System.IO.Path.GetTempPath(), "GlassDock_crash.log"), text);
+            }
+            catch { }
         }
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
-        _fullscreenTimer?.Stop();
+        SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+        _fullscreenPollTimer?.Stop();
 
-        _settingsWindow?.Close();
+        _ipcCts?.Cancel();
+        _showDashboardEvent?.Dispose();
+        _ipcCts?.Dispose();
+
+        _mainWindow?.ForceClose();
         _dockWindow?.Close();
         _islandWindow?.Close();
 
@@ -138,10 +219,7 @@ public partial class App : Application
         {
             _singleInstanceMutex?.ReleaseMutex();
         }
-        catch
-        {
-            // Ignore mutex release errors
-        }
+        catch { }
         _singleInstanceMutex?.Dispose();
 
         base.OnExit(e);

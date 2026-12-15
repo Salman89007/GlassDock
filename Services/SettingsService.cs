@@ -32,6 +32,7 @@ public sealed class SettingsService
         Load();
     }
 
+    public string ConfigDirectory => _configDir;
     public string ConfigPath => _configPath;
 
     public void Load()
@@ -52,7 +53,7 @@ public sealed class SettingsService
         }
         catch
         {
-            // Fall back to defaults if config is corrupted
+            // Fall back to defaults if config is unreadable
         }
 
         Current = CreateDefaultSettings();
@@ -69,7 +70,7 @@ public sealed class SettingsService
         }
         catch
         {
-            // Ignore disk write failures
+            // Ignore transient disk write failures
         }
 
         ApplyStartupRegistry(Current.LaunchOnStartup);
@@ -98,11 +99,31 @@ public sealed class SettingsService
     {
         s.DockIconSize = Math.Clamp(s.DockIconSize, 32, 80);
         s.DockMagnificationScale = Math.Clamp(s.DockMagnificationScale, 1.0, 2.2);
+        s.DockMagnificationRadius = Math.Clamp(s.DockMagnificationRadius, 1.5, 4.2);
+        s.DockIconSpacing = Math.Clamp(s.DockIconSpacing, 2, 20);
+        s.DockPosition = s.DockPosition is "BottomLeft" or "BottomRight" ? s.DockPosition : "BottomCenter";
         s.DockAutoHideDelayMs = Math.Clamp(s.DockAutoHideDelayMs, 50, 1500);
+
         s.MagicLampDurationMs = Math.Clamp(s.MagicLampDurationMs, 180, 900);
+        s.MagicLampCurveTension = Math.Clamp(s.MagicLampCurveTension, 0.7, 1.5);
+
         s.IslandHoverExpandDelayMs = Math.Clamp(s.IslandHoverExpandDelayMs, 0, 1000);
+        s.IslandPillScale = Math.Clamp(s.IslandPillScale, 0.85, 1.25);
+
         s.GlassOpacity = Math.Clamp(s.GlassOpacity, 0.25, 0.95);
-        s.GlassTheme = string.Equals(s.GlassTheme, "Light", StringComparison.OrdinalIgnoreCase) ? "Light" : "Dark";
+        s.DockCornerRadius = Math.Clamp(s.DockCornerRadius, 12, 34);
+        s.BorderGlowIntensity = Math.Clamp(s.BorderGlowIntensity, 0.0, 1.0);
+
+        s.GlassTheme = s.GlassTheme switch
+        {
+            "Light" => "Light",
+            "Auto" => "Auto",
+            _ => "Dark"
+        };
+
+        if (string.IsNullOrWhiteSpace(s.AccentTintHex))
+            s.AccentTintHex = "#60A5FA";
+
         s.PinnedApps ??= new List<PinnedAppEntry>();
         return s;
     }
@@ -162,7 +183,7 @@ public sealed class SettingsService
         }
         catch
         {
-            // Ignore registry access errors
+            // Ignore registry read failures
         }
     }
 

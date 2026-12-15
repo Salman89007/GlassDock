@@ -10,63 +10,37 @@ namespace GlassDock.ViewModels;
 
 public sealed class DockViewModel : INotifyPropertyChanged
 {
-    private readonly SettingsService _settings;
     private readonly DockAppService _dockApps;
 
-    private Brush _dockSurfaceBrush = Brushes.Transparent;
-    private Brush _dockBorderBrush = Brushes.Transparent;
-    private Brush _dockTopSheenBrush = Brushes.Transparent;
-    private Brush _separatorBrush = Brushes.Transparent;
-    private Brush _tooltipBackgroundBrush = Brushes.Transparent;
-    private Brush _tooltipForegroundBrush = Brushes.White;
-    private Brush _indicatorBrush = Brushes.White;
+    private GlassPalette _palette;
     private string _hoverTooltipText = string.Empty;
-    private bool _isTooltipVisible;
-    private bool _isDragOver;
+    private HorizontalAlignment _dockHorizontalAlignment = HorizontalAlignment.Center;
+    private Thickness _dockMargin = new(0, 0, 0, 10);
 
     public ObservableCollection<DockItem> Items => _dockApps.Items;
 
-    public Brush DockSurfaceBrush
+    public GlassPalette Palette
     {
-        get => _dockSurfaceBrush;
-        private set => SetField(ref _dockSurfaceBrush, value);
+        get => _palette;
+        private set
+        {
+            _palette = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(SeparatorBrush));
+            OnPropertyChanged(nameof(IndicatorBrush));
+            OnPropertyChanged(nameof(TooltipBackgroundBrush));
+            OnPropertyChanged(nameof(TooltipForegroundBrush));
+            OnPropertyChanged(nameof(BorderBrush));
+            OnPropertyChanged(nameof(AccentColor));
+        }
     }
 
-    public Brush DockBorderBrush
-    {
-        get => _dockBorderBrush;
-        private set => SetField(ref _dockBorderBrush, value);
-    }
-
-    public Brush DockTopSheenBrush
-    {
-        get => _dockTopSheenBrush;
-        private set => SetField(ref _dockTopSheenBrush, value);
-    }
-
-    public Brush SeparatorBrush
-    {
-        get => _separatorBrush;
-        private set => SetField(ref _separatorBrush, value);
-    }
-
-    public Brush TooltipBackgroundBrush
-    {
-        get => _tooltipBackgroundBrush;
-        private set => SetField(ref _tooltipBackgroundBrush, value);
-    }
-
-    public Brush TooltipForegroundBrush
-    {
-        get => _tooltipForegroundBrush;
-        private set => SetField(ref _tooltipForegroundBrush, value);
-    }
-
-    public Brush IndicatorBrush
-    {
-        get => _indicatorBrush;
-        private set => SetField(ref _indicatorBrush, value);
-    }
+    public Brush SeparatorBrush => _palette.SeparatorBrush;
+    public Brush IndicatorBrush => _palette.IndicatorBrush;
+    public Brush TooltipBackgroundBrush => _palette.TooltipBackgroundBrush;
+    public Brush TooltipForegroundBrush => _palette.TooltipForegroundBrush;
+    public Brush BorderBrush => _palette.BorderBrush;
+    public Color AccentColor => _palette.AccentColor;
 
     public string HoverTooltipText
     {
@@ -74,98 +48,43 @@ public sealed class DockViewModel : INotifyPropertyChanged
         set => SetField(ref _hoverTooltipText, value);
     }
 
-    public bool IsTooltipVisible
+    public HorizontalAlignment DockHorizontalAlignment
     {
-        get => _isTooltipVisible;
-        set => SetField(ref _isTooltipVisible, value);
+        get => _dockHorizontalAlignment;
+        private set => SetField(ref _dockHorizontalAlignment, value);
     }
 
-    public bool IsDragOver
+    public Thickness DockMargin
     {
-        get => _isDragOver;
-        set => SetField(ref _isDragOver, value);
+        get => _dockMargin;
+        private set => SetField(ref _dockMargin, value);
     }
 
     public DockViewModel(SettingsService settings, DockAppService dockApps)
     {
-        _settings = settings;
         _dockApps = dockApps;
-        ApplyTheme(_settings.Current);
+        _palette = ThemeHelper.BuildPalette(settings.Current, isIsland: false);
+        ApplySettings(settings.Current);
     }
 
-    public void ApplyTheme(AppSettings s)
+    public void ApplySettings(AppSettings s)
     {
-        bool isDark = !string.Equals(s.GlassTheme, "Light", StringComparison.OrdinalIgnoreCase);
-        byte alpha = (byte)Math.Clamp((int)Math.Round(s.GlassOpacity * 255), 55, 245);
+        Palette = ThemeHelper.BuildPalette(s, isIsland: false);
 
-        if (isDark)
+        switch (s.DockPosition)
         {
-            var surface = new LinearGradientBrush(
-                Color.FromArgb(alpha, 26, 30, 42),
-                Color.FromArgb((byte)Math.Min(255, alpha + 18), 14, 17, 24),
-                90);
-            surface.Freeze();
-            DockSurfaceBrush = surface;
-
-            var border = new SolidColorBrush(Color.FromArgb(64, 255, 255, 255));
-            border.Freeze();
-            DockBorderBrush = border;
-
-            var sheen = new LinearGradientBrush(
-                Color.FromArgb(40, 255, 255, 255),
-                Color.FromArgb(0, 255, 255, 255),
-                90);
-            sheen.Freeze();
-            DockTopSheenBrush = sheen;
-
-            var sep = new SolidColorBrush(Color.FromArgb(62, 255, 255, 255));
-            sep.Freeze();
-            SeparatorBrush = sep;
-
-            var tipBg = new SolidColorBrush(Color.FromArgb(228, 22, 25, 34));
-            tipBg.Freeze();
-            TooltipBackgroundBrush = tipBg;
-            TooltipForegroundBrush = Brushes.White;
-
-            var dot = new SolidColorBrush(Color.FromArgb(235, 130, 200, 255));
-            dot.Freeze();
-            IndicatorBrush = dot;
-        }
-        else
-        {
-            var surface = new LinearGradientBrush(
-                Color.FromArgb(alpha, 248, 250, 255),
-                Color.FromArgb((byte)Math.Min(255, alpha + 15), 226, 232, 244),
-                90);
-            surface.Freeze();
-            DockSurfaceBrush = surface;
-
-            var border = new SolidColorBrush(Color.FromArgb(145, 255, 255, 255));
-            border.Freeze();
-            DockBorderBrush = border;
-
-            var sheen = new LinearGradientBrush(
-                Color.FromArgb(95, 255, 255, 255),
-                Color.FromArgb(0, 255, 255, 255),
-                90);
-            sheen.Freeze();
-            DockTopSheenBrush = sheen;
-
-            var sep = new SolidColorBrush(Color.FromArgb(72, 30, 41, 59));
-            sep.Freeze();
-            SeparatorBrush = sep;
-
-            var tipBg = new SolidColorBrush(Color.FromArgb(238, 250, 252, 255));
-            tipBg.Freeze();
-            TooltipBackgroundBrush = tipBg;
-
-            var tipFg = new SolidColorBrush(Color.FromRgb(20, 24, 34));
-            tipFg.Freeze();
-            TooltipForegroundBrush = tipFg;
-
-            var dot = new SolidColorBrush(Color.FromRgb(37, 99, 235));
-            dot.Freeze();
-            IndicatorBrush = dot;
+            case "BottomLeft":
+                DockHorizontalAlignment = HorizontalAlignment.Left;
+                DockMargin = new Thickness(26, 0, 0, 10);
+                break;
+            case "BottomRight":
+                DockHorizontalAlignment = HorizontalAlignment.Right;
+                DockMargin = new Thickness(0, 0, 26, 10);
+                break;
+            default:
+                DockHorizontalAlignment = HorizontalAlignment.Center;
+                DockMargin = new Thickness(0, 0, 0, 10);
+                break;
         }
     }
 
@@ -176,7 +95,10 @@ public sealed class DockViewModel : INotifyPropertyChanged
         if (EqualityComparer<T>.Default.Equals(field, value))
             return false;
         field = value;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        OnPropertyChanged(name);
         return true;
     }
+
+    private void OnPropertyChanged([CallerMemberName] string? name = null) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }

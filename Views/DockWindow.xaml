@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:models="clr-namespace:GlassDock.Models"
+        xmlns:controls="clr-namespace:GlassDock.Views.Controls"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="{x:Null}"
@@ -10,7 +11,7 @@
         ShowActivated="False"
         ResizeMode="NoResize"
         AllowDrop="True"
-        SizeToContent="WidthAndHeight"
+        Height="224"
         DragOver="OnDockDragOver"
         DragLeave="OnDockDragLeave"
         Drop="OnDockDrop">
@@ -18,9 +19,9 @@
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
 
         <Style x:Key="GlassContextMenuStyle" TargetType="ContextMenu">
-            <Setter Property="Background" Value="#EC171B24" />
+            <Setter Property="Background" Value="#EE141822" />
             <Setter Property="Foreground" Value="#F1F5F9" />
-            <Setter Property="BorderBrush" Value="#38FFFFFF" />
+            <Setter Property="BorderBrush" Value="#42FFFFFF" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="5" />
             <Setter Property="HasDropShadow" Value="True" />
@@ -33,7 +34,7 @@
                                 CornerRadius="12"
                                 Padding="{TemplateBinding Padding}">
                             <Border.Effect>
-                                <DropShadowEffect BlurRadius="22" ShadowDepth="6" Opacity="0.48" Color="#000000" />
+                                <DropShadowEffect BlurRadius="22" ShadowDepth="6" Opacity="0.52" Color="#000000" />
                             </Border.Effect>
                             <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
                         </Border>
@@ -69,29 +70,32 @@
             </Setter>
         </Style>
 
+        <!-- Zero-layout-thrash icon template: BaseSize NEVER changes on hover; strictly GPU RenderTransform -->
         <DataTemplate x:Key="DockItemTemplate" DataType="{x:Type models:DockItem}">
-            <Grid x:Name="ItemRoot" Margin="4,0" VerticalAlignment="Bottom" Background="{x:Null}">
+            <Grid VerticalAlignment="Bottom"
+                  Background="{x:Null}"
+                  RenderTransformOrigin="0.5,1.0">
+                <Grid.RenderTransform>
+                    <TranslateTransform X="{Binding RenderOffsetX}" />
+                </Grid.RenderTransform>
+
                 <!-- Separator between pinned and running unpinned apps -->
-                <Border x:Name="SeparatorLine"
-                        Width="1.5"
+                <Border Width="1.5"
                         Height="34"
-                        Margin="6,0,6,10"
+                        Margin="9,0,9,13"
                         CornerRadius="1"
                         VerticalAlignment="Bottom"
                         Background="{Binding DataContext.SeparatorBrush, RelativeSource={RelativeSource AncestorType=Window}}"
                         Visibility="{Binding IsSeparator, Converter={StaticResource BoolToVis}}" />
 
-                <!-- Interactive App Icon -->
-                <StackPanel x:Name="IconHost"
-                            Orientation="Vertical"
-                            VerticalAlignment="Bottom"
-                            HorizontalAlignment="Center"
-                            Cursor="Hand"
-                            Background="Transparent"
-                            MouseLeftButtonUp="OnDockItemClick"
-                            MouseRightButtonUp="OnDockItemRightClick">
-                    <StackPanel.Style>
-                        <Style TargetType="StackPanel">
+                <!-- Interactive App Icon Slot -->
+                <Grid Cursor="Hand"
+                      Background="Transparent"
+                      VerticalAlignment="Bottom"
+                      MouseLeftButtonUp="OnDockItemClick"
+                      MouseRightButtonUp="OnDockItemRightClick">
+                    <Grid.Style>
+                        <Style TargetType="Grid">
                             <Setter Property="Visibility" Value="Visible" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsSeparator}" Value="True">
@@ -99,60 +103,70 @@
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
-                    </StackPanel.Style>
+                    </Grid.Style>
 
-                    <Grid Width="{Binding CurrentSize}"
-                          Height="{Binding CurrentSize}"
-                          VerticalAlignment="Bottom"
-                          RenderTransformOrigin="0.5,1.0">
-                        <Grid.RenderTransform>
-                            <TranslateTransform Y="{Binding TotalVerticalOffset}" />
-                        </Grid.RenderTransform>
-                        <Image Source="{Binding Icon}"
-                               Stretch="Uniform"
-                               RenderOptions.BitmapScalingMode="HighQuality"
-                               SnapsToDevicePixels="True">
-                            <Image.Effect>
-                                <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.35" Color="#000000" />
-                            </Image.Effect>
-                        </Image>
-                    </Grid>
+                    <StackPanel Orientation="Vertical"
+                                VerticalAlignment="Bottom"
+                                HorizontalAlignment="Center"
+                                Margin="{Binding ItemMargin}">
+                        <!-- Icon visual scaled purely via GPU RenderTransform (ScaleTransform + TranslateTransform) -->
+                        <Grid Width="{Binding BaseSize}"
+                              Height="{Binding BaseSize}"
+                              VerticalAlignment="Bottom"
+                              RenderTransformOrigin="0.5,1.0">
+                            <Grid.RenderTransform>
+                                <TransformGroup>
+                                    <ScaleTransform ScaleX="{Binding RenderScale}"
+                                                    ScaleY="{Binding RenderScale}" />
+                                    <TranslateTransform Y="{Binding RenderOffsetY}" />
+                                </TransformGroup>
+                            </Grid.RenderTransform>
+                            <Image Source="{Binding Icon}"
+                                   Stretch="Uniform"
+                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                   SnapsToDevicePixels="False">
+                                <Image.Effect>
+                                    <DropShadowEffect BlurRadius="9" ShadowDepth="2" Opacity="0.32" Color="#000000" />
+                                </Image.Effect>
+                            </Image>
+                        </Grid>
 
-                    <!-- Running App Indicator Dot -->
-                    <Border Height="4.5"
-                            Width="{Binding IndicatorWidth}"
-                            Margin="0,5,0,0"
-                            CornerRadius="2.25"
-                            HorizontalAlignment="Center"
-                            Background="{Binding DataContext.IndicatorBrush, RelativeSource={RelativeSource AncestorType=Window}}"
-                            Opacity="{Binding IndicatorOpacity}">
-                        <Border.Effect>
-                            <DropShadowEffect BlurRadius="6" ShadowDepth="0" Opacity="0.7" Color="#60A5FA" />
-                        </Border.Effect>
-                    </Border>
-                </StackPanel>
+                        <!-- Running / Active Indicator Dot -->
+                        <Border Height="4.5"
+                                Width="{Binding IndicatorWidth}"
+                                Margin="0,5,0,0"
+                                CornerRadius="2.25"
+                                HorizontalAlignment="Center"
+                                Background="{Binding DataContext.IndicatorBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+                                Opacity="{Binding IndicatorOpacity}" />
+                    </StackPanel>
+                </Grid>
             </Grid>
         </DataTemplate>
     </Window.Resources>
 
-    <!-- Extra transparent top/side margin allows icons to magnify & tooltip to float without clipping -->
-    <Border x:Name="OuterCanvas"
-            Background="{x:Null}"
-            Padding="24,84,24,10"
-            SnapsToDevicePixels="True">
-        <Border.RenderTransform>
+    <!-- Full-width click-through transparent stage so DockWindow HWND NEVER resizes during hover -->
+    <Grid x:Name="RootStage" Background="{x:Null}" ClipToBounds="False">
+        <Grid.RenderTransform>
             <TranslateTransform x:Name="AutoHideTranslate" Y="0" />
-        </Border.RenderTransform>
-        <Grid Background="{x:Null}">
+        </Grid.RenderTransform>
 
-        <!-- Floating macOS-Style Hover Tooltip -->
+        <!-- GPU-Drawn Frosted Glass Pill Backdrop (expands smoothly with zero layout passes) -->
+        <controls:GlassPillVisual x:Name="PillVisual"
+                                  IsHitTestVisible="False">
+            <controls:GlassPillVisual.Effect>
+                <DropShadowEffect BlurRadius="28" ShadowDepth="8" Opacity="0.48" Color="#000000" />
+            </controls:GlassPillVisual.Effect>
+        </controls:GlassPillVisual>
+
+        <!-- Floating macOS-Style Hover Tooltip (positioned purely via GPU TranslateTransform) -->
         <Border x:Name="TooltipPill"
                 HorizontalAlignment="Left"
                 VerticalAlignment="Top"
-                Padding="11,5"
-                CornerRadius="8"
+                Padding="12,5.5"
+                CornerRadius="9"
                 Background="{Binding TooltipBackgroundBrush}"
-                BorderBrush="{Binding DockBorderBrush}"
+                BorderBrush="{Binding BorderBrush}"
                 BorderThickness="1"
                 IsHitTestVisible="False"
                 Opacity="0">
@@ -160,7 +174,7 @@
                 <TranslateTransform x:Name="TooltipTranslate" X="0" Y="0" />
             </Border.RenderTransform>
             <Border.Effect>
-                <DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.35" Color="#000000" />
+                <DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity="0.42" Color="#000000" />
             </Border.Effect>
             <TextBlock Text="{Binding HoverTooltipText}"
                        Foreground="{Binding TooltipForegroundBrush}"
@@ -169,46 +183,19 @@
                        FontWeight="Medium" />
         </Border>
 
-        <!-- Glass Dock Pill Container -->
-        <Grid x:Name="DockContainer"
+        <!-- Dock Interactive Container -->
+        <Grid x:Name="DockHitArea"
               VerticalAlignment="Bottom"
-              HorizontalAlignment="Center"
+              HorizontalAlignment="{Binding DockHorizontalAlignment}"
+              Margin="{Binding DockMargin}"
+              Background="Transparent"
               MouseEnter="OnDockMouseEnter"
               MouseLeave="OnDockMouseLeave"
               MouseMove="OnDockMouseMove">
-            <!-- Frosted Glass Backdrop Layer (stays grounded at bottom while icons rise above it) -->
-            <Border x:Name="DockGlassPill"
-                    VerticalAlignment="Bottom"
-                    Height="68"
-                    CornerRadius="22"
-                    Background="{Binding DockSurfaceBrush}"
-                    BorderBrush="{Binding DockBorderBrush}"
-                    BorderThickness="1">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="28" ShadowDepth="8" Opacity="0.45" Color="#000000" />
-                </Border.Effect>
-                <Grid ClipToBounds="True">
-                    <!-- Subtle top glass sheen -->
-                    <Border Height="26"
-                            VerticalAlignment="Top"
-                            CornerRadius="21,21,0,0"
-                            Background="{Binding DockTopSheenBrush}"
-                            IsHitTestVisible="False" />
-                    <!-- Drag-drop highlight ring -->
-                    <Border CornerRadius="21"
-                            BorderBrush="#8060A5FA"
-                            BorderThickness="2"
-                            Background="#2460A5FA"
-                            IsHitTestVisible="False"
-                            Visibility="{Binding IsDragOver, Converter={StaticResource BoolToVis}}" />
-                </Grid>
-            </Border>
-
-            <!-- Dock Icons Row -->
             <ItemsControl x:Name="DockItemsControl"
                           ItemsSource="{Binding Items}"
                           ItemTemplate="{StaticResource DockItemTemplate}"
-                          Margin="14,0,14,7"
+                          Margin="14,14,14,7"
                           VerticalAlignment="Bottom"
                           Background="{x:Null}">
                 <ItemsControl.ItemsPanel>
@@ -218,6 +205,5 @@
                 </ItemsControl.ItemsPanel>
             </ItemsControl>
         </Grid>
-        </Grid>
-    </Border>
+    </Grid>
 </Window>

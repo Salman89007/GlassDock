@@ -1,0 +1,138 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using GlassDock.Services;
+using GlassDock.ViewModels;
+using GlassDock.Views.Pages;
+using Wpf.Ui.Appearance;
+using Wpf.Ui.Controls;
+
+namespace GlassDock.Views;
+
+public partial class MainWindow : FluentWindow
+{
+    private readonly MainViewModel _vm;
+    private readonly SettingsService _settings;
+    private readonly DispatcherTimer _telemetryTimer;
+
+    private readonly DashboardPage _dashboardPage;
+    private readonly DockStudioPage _dockStudioPage;
+    private readonly IslandStudioPage _islandStudioPage;
+    private readonly AppearancePage _appearancePage;
+    private readonly SystemPage _systemPage;
+
+    private bool _allowRealClose;
+
+    public MainWindow(MainViewModel viewModel, SettingsService settings)
+    {
+        InitializeComponent();
+
+        _vm = viewModel;
+        _settings = settings;
+        DataContext = _vm;
+
+        _dashboardPage = new DashboardPage(_vm);
+        _dockStudioPage = new DockStudioPage(_vm);
+        _islandStudioPage = new IslandStudioPage(_vm);
+        _appearancePage = new AppearancePage(_vm);
+        _systemPage = new SystemPage(_vm);
+
+        PageHost.Content = _dashboardPage;
+
+        _settings.SettingsChanged += OnSettingsChanged;
+        ApplyFluentTheme();
+
+        // Background telemetry sampler ONLY while Dashboard window is visible
+        _telemetryTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(900)
+        };
+        _telemetryTimer.Tick += (_, _) =>
+        {
+            if (IsVisible)
+                _vm.RefreshTelemetry();
+        };
+
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible)
+            {
+                _vm.RefreshTelemetry();
+                _telemetryTimer.Start();
+            }
+            else
+            {
+                _telemetryTimer.Stop();
+            }
+        };
+    }
+
+    public void ForceClose()
+    {
+        _allowRealClose = true;
+        Close();
+    }
+
+    public void ShowAndActivate()
+    {
+        if (!IsVisible)
+            Show();
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+        Activate();
+        _vm.RefreshTelemetry();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!_allowRealClose)
+        {
+            // Hide to system tray cleanly so Dock & Dynamic Island stay running
+            e.Cancel = true;
+            Hide();
+            return;
+        }
+
+        _telemetryTimer.Stop();
+        _settings.SettingsChanged -= OnSettingsChanged;
+        base.OnClosing(e);
+    }
+
+    private void OnSettingsChanged(Models.AppSettings s)
+    {
+        Dispatcher.InvokeAsync(ApplyFluentTheme);
+    }
+
+    private void ApplyFluentTheme()
+    {
+        try
+        {
+            bool isDark = ThemeHelper.ResolveIsDarkTheme(_settings.Current.GlassTheme);
+            var appTheme = isDark ? ApplicationTheme.Dark : ApplicationTheme.Light;
+            ApplicationThemeManager.Apply(appTheme, WindowBackdropType.Mica, updateAccent: false);
+
+            var accent = ThemeHelper.ParseAccentColor(_settings.Current.AccentTintHex);
+            ApplicationAccentColorManager.Apply(accent, appTheme);
+        }
+        catch
+        {
+            // Fallback gracefully if DWM/registry accent queries are restricted
+        }
+    }
+
+    private void OnNavSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (PageHost == null || NavList.SelectedItem is not ListBoxItem item)
+            return;
+
+        PageHost.Content = (item.Tag as string) switch
+        {
+            "dock" => _dockStudioPage,
+            "island" => _islandStudioPage,
+            "appearance" => _appearancePage,
+            "system" => _systemPage,
+            _ => _dashboardPage
+        };
+    }
+}

@@ -1,5 +1,7 @@
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using GlassDock.Native;
 using GlassDock.Views;
 
@@ -10,6 +12,7 @@ public sealed class MagicLampService : IDisposable
     private readonly SettingsService _settings;
     private MagicLampOverlayWindow? _overlay;
     private bool _isDisposed;
+    private bool _isPreviewRunning;
 
     public MagicLampService(SettingsService settings)
     {
@@ -18,10 +21,7 @@ public sealed class MagicLampService : IDisposable
 
     private MagicLampOverlayWindow EnsureOverlay()
     {
-        if (_overlay == null)
-        {
-            _overlay = new MagicLampOverlayWindow();
-        }
+        _overlay ??= new MagicLampOverlayWindow();
         return _overlay;
     }
 
@@ -43,18 +43,16 @@ public sealed class MagicLampService : IDisposable
             return;
         }
 
-        // Immediately hide/minimize the real window right as the GPU mesh overlay takes over on the exact same pixel bounds
         var overlay = EnsureOverlay();
         var animTask = overlay.PlayAnimationAsync(
             snapshot.Image,
             snapshot.ScreenBoundsPixels,
             iconScreenPixels,
             isRestore: false,
-            durationMs: _settings.Current.MagicLampDurationMs);
+            durationMs: _settings.Current.MagicLampDurationMs,
+            curveTension: _settings.Current.MagicLampCurveTension);
 
-        // Minimize using SW_MINIMIZE immediately after overlay draws frame 0
         WindowEnumerator.MinimizeWindowImmediate(hwnd);
-
         await animTask;
     }
 
@@ -75,7 +73,7 @@ public sealed class MagicLampService : IDisposable
 
         var cached = WindowSnapshotHelper.GetCachedSnapshot(hwnd);
         Rect targetBounds;
-        System.Windows.Media.Imaging.BitmapSource previewImage;
+        BitmapSource previewImage;
 
         if (cached != null)
         {
@@ -94,10 +92,79 @@ public sealed class MagicLampService : IDisposable
             targetBounds,
             iconScreenPixels,
             isRestore: true,
-            durationMs: _settings.Current.MagicLampDurationMs);
+            durationMs: _settings.Current.MagicLampDurationMs,
+            curveTension: _settings.Current.MagicLampCurveTension);
 
-        // Reveal and focus the actual window seamlessly at the end of the reverse genie animation
         WindowEnumerator.ActivateWindow(hwnd);
+    }
+
+    /// <summary>
+    /// Live interactive preview triggered by the "Test Magic Lamp" button in the Dashboard.
+    /// Captures the Dashboard window itself, genies it into the Dock, pauses briefly, and genies it back.
+    /// </summary>
+    public async Task PlayLivePreviewAsync(Window sourceWindow, Rect dockTargetScreenPixels)
+    {
+        if (_isPreviewRunning || _isDisposed)
+            return;
+
+        _isPreviewRunning = true;
+        try
+        {
+            IntPtr hwnd = new WindowInteropHelper(sourceWindow).Handle;
+            WindowSnapshot? snapshot = hwnd != IntPtr.Zero ? WindowSnapshotHelper.CaptureWindow(hwnd) : null;
+
+            BitmapSource image;
+            Rect windowPixels;
+
+            if (snapshot != null)
+            {
+                image = snapshot.Image;
+                windowPixels = snapshot.ScreenBoundsPixels;
+            }
+            else
+            {
+                image = WindowSnapshotHelper.CreateFallbackPreview("GlassDock Preview", null, 880, 580);
+                Point tl = sourceWindow.PointToScreen(new Point(0, 0));
+                Point br = sourceWindow.PointToScreen(new Point(sourceWindow.ActualWidth, sourceWindow.ActualHeight));
+                windowPixels = new Rect(tl.X, tl.Y, Math.Max(300, br.X - tl.X), Math.Max(220, br.Y - tl.Y));
+            }
+
+            var overlay = EnsureOverlay();
+
+            // Temporarily fade the source window out while the GPU mesh overlay performs the exact genie warp
+            double prevOpacity = sourceWindow.Opacity;
+            sourceWindow.Opacity = 0.0;
+
+            try
+            {
+                await overlay.PlayAnimationAsync(
+                    image,
+                    windowPixels,
+                    dockTargetScreenPixels,
+                    isRestore: false,
+                    durationMs: _settings.Current.MagicLampDurationMs,
+                    curveTension: _settings.Current.MagicLampCurveTension);
+
+                await Task.Delay(340);
+
+                await overlay.PlayAnimationAsync(
+                    image,
+                    windowPixels,
+                    dockTargetScreenPixels,
+                    isRestore: true,
+                    durationMs: _settings.Current.MagicLampDurationMs,
+                    curveTension: _settings.Current.MagicLampCurveTension);
+            }
+            finally
+            {
+                sourceWindow.Opacity = prevOpacity;
+                sourceWindow.Activate();
+            }
+        }
+        finally
+        {
+            _isPreviewRunning = false;
+        }
     }
 
     public void Dispose()

@@ -3,7 +3,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using GlassDock.Models;
 using GlassDock.Native;
@@ -17,15 +16,27 @@ public partial class DockWindow : Window
     private readonly SettingsService _settings;
     private readonly DockAppService _dockApps;
     private readonly DockViewModel _viewModel;
-    private readonly DispatcherTimer _autoHideTimer;
-    private readonly Stopwatch _frameClock = new();
+    private readonly DispatcherTimer _autoHidePollTimer; // Background OS cursor/overlap check ONLY (not an animation timer)
+    private readonly Stopwatch _renderClock = new();
+
+    private readonly DampedSpring _autoHideSpring = new(0.0, stiffness: 220.0, dampingRatio: 0.92);
+    private double _tooltipOpacity;
+    private double _tooltipTargetOpacity;
+    private double _tooltipX;
+    private double _tooltipTargetX;
+    private double _tooltipY;
+    private double _tooltipTargetY;
+
+    private double _currentPillLeft;
+    private double _currentPillWidth;
+    private bool _pillInitialized;
 
     private bool _isPointerInside;
-    private bool _isMagnifyLoopActive;
+    private bool _isRenderLoopAttached;
     private bool _isContextMenuOpen;
     private bool _isAutoHidden;
     private bool _isFullscreenHidden;
-    private Point _mousePosInItems;
+    private Point _mousePosInRoot;
     private double _lastFrameSeconds;
     private DateTime _autoHideTriggerTime = DateTime.MinValue;
 
@@ -41,36 +52,75 @@ public partial class DockWindow : Window
         _dockApps.ItemsLayoutChanged += OnItemsLayoutChanged;
         _settings.SettingsChanged += OnSettingsChanged;
 
-        SourceInitialized += OnSourceInitialized;
+        SourceInitialized += (_, _) =>
+        {
+            WindowBlurHelper.HideFromAltTab(this, noActivate: true, clickThrough: false);
+        };
+
         Loaded += (_, _) =>
         {
             ApplySettingsToVisuals();
-            RepositionDock();
+            PositionStageOnPrimaryMonitor();
+            SyncRestingPillGeometry(immediate: true);
         };
-        SizeChanged += (_, _) => RepositionDock();
 
-        _autoHideTimer = new DispatcherTimer(DispatcherPriority.Background)
+        // Light background OS polling ONLY for auto-hide overlap/edge check (animation itself runs on CompositionTarget.Rendering)
+        _autoHidePollTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
-            Interval = TimeSpan.FromMilliseconds(140)
+            Interval = TimeSpan.FromMilliseconds(180)
         };
-        _autoHideTimer.Tick += OnAutoHideTick;
-        _autoHideTimer.Start();
+        _autoHidePollTimer.Tick += OnAutoHidePollTick;
+        _autoHidePollTimer.Start();
     }
 
-    private void OnSourceInitialized(object? sender, EventArgs e)
+    public Rect GetCenterScreenPixels()
     {
-        // WS_EX_TOOLWINDOW hides from Alt+Tab; WS_EX_NOACTIVATE ensures clicking an icon
-        // does not steal focus from the active foreground app (so click-to-minimize works accurately).
-        WindowBlurHelper.HideFromAltTab(this, noActivate: true, clickThrough: false);
+        try
+        {
+            Rect pillDip = PillVisual.CurrentPillRect;
+            if (pillDip.Width > 16)
+            {
+                double cx = pillDip.Left + pillDip.Width * 0.5;
+                double cy = pillDip.Top + pillDip.Height * 0.5;
+                Point tl = PointToScreen(new Point(cx - 26, cy - 26));
+                Point br = PointToScreen(new Point(cx + 26, cy + 26));
+                return new Rect(tl.X, tl.Y, Math.Max(40, br.X - tl.X), Math.Max(40, br.Y - tl.Y));
+            }
+        }
+        catch
+        {
+            // Fallback below
+        }
+
+        var source = PresentationSource.FromVisual(this);
+        Matrix toDevice = source?.CompositionTarget?.TransformToDevice ?? Matrix.Identity;
+        Point centerPx = toDevice.Transform(new Point(
+            SystemParameters.PrimaryScreenWidth * 0.5,
+            SystemParameters.WorkArea.Bottom - 36));
+        return new Rect(centerPx.X - 28, centerPx.Y - 28, 56, 56);
+    }
+
+    public void PositionStageOnPrimaryMonitor()
+    {
+        double screenW = SystemParameters.PrimaryScreenWidth;
+        double bottomAnchor = _settings.Current.DockAutoHide
+            ? SystemParameters.PrimaryScreenHeight
+            : SystemParameters.WorkArea.Bottom;
+
+        Width = screenW;
+        Left = 0;
+        Top = bottomAnchor - Height;
+
+        SyncRestingPillGeometry(immediate: true);
     }
 
     private void OnSettingsChanged(AppSettings s)
     {
         Dispatcher.InvokeAsync(() =>
         {
-            _viewModel.ApplyTheme(s);
+            _viewModel.ApplySettings(s);
             ApplySettingsToVisuals();
-            RepositionDock();
+            PositionStageOnPrimaryMonitor();
 
             if (!s.DockAutoHide && _isAutoHidden)
                 SetAutoHidden(false);
@@ -84,7 +134,8 @@ public partial class DockWindow : Window
         Dispatcher.InvokeAsync(() =>
         {
             ApplySettingsToVisuals();
-            RepositionDock();
+            UpdateLayout();
+            SyncRestingPillGeometry(immediate: !_isPointerInside);
         }, DispatcherPriority.Loaded);
     }
 
@@ -103,12 +154,13 @@ public partial class DockWindow : Window
             if (Visibility != Visibility.Visible)
             {
                 Show();
-                RepositionDock();
+                PositionStageOnPrimaryMonitor();
                 WindowBlurHelper.EnsureTopmostNoActivate(this);
             }
         }
         else
         {
+            DetachRenderLoop();
             if (Visibility == Visibility.Visible)
                 Hide();
         }
@@ -116,211 +168,284 @@ public partial class DockWindow : Window
 
     private void ApplySettingsToVisuals()
     {
-        double baseSize = _settings.Current.DockIconSize;
-        DockGlassPill.Height = baseSize + 20.0;
-        DockGlassPill.CornerRadius = new CornerRadius(Math.Clamp(DockGlassPill.Height * 0.32, 16, 28));
+        var s = _settings.Current;
+        _dockApps.ApplyItemBaseMetrics(s.DockIconSize, s.DockIconSpacing);
+        PillVisual.UpdatePalette(_viewModel.Palette);
 
-        if (!_isPointerInside)
+        // Apply custom horizontal spacing on the ItemsControl container margin cleanly when settings change
+        if (IsLoaded)
         {
-            foreach (var item in _dockApps.Items)
-            {
-                if (!item.IsSeparator)
-                {
-                    item.CurrentSize = baseSize;
-                    item.LiftOffset = 0;
-                }
-            }
+            UpdateLayout();
+            SyncRestingPillGeometry(immediate: !_isPointerInside);
         }
     }
 
-    private void RepositionDock()
+    private void SyncRestingPillGeometry(bool immediate)
     {
-        if (!IsLoaded) return;
-
-        double screenWidth = SystemParameters.PrimaryScreenWidth;
-        double bottomAnchor = _settings.Current.DockAutoHide
-            ? SystemParameters.PrimaryScreenHeight
-            : SystemParameters.WorkArea.Bottom;
-
-        double targetLeft = (screenWidth - ActualWidth) / 2.0;
-        double targetTop = bottomAnchor - ActualHeight + 4.0;
-
-        if (Math.Abs(Left - targetLeft) > 0.5) Left = targetLeft;
-        if (Math.Abs(Top - targetTop) > 0.5) Top = targetTop;
-
-        UpdateGlassBlurRegion();
-    }
-
-    private void UpdateGlassBlurRegion()
-    {
-        if (!IsLoaded || Visibility != Visibility.Visible || DockGlassPill.ActualWidth < 8)
+        if (!IsLoaded || DockHitArea.ActualWidth < 8)
             return;
 
-        try
+        var s = _settings.Current;
+        Point hitOrigin = DockHitArea.TranslatePoint(new Point(0, 0), RootStage);
+        double pillH = s.DockIconSize + 20.0;
+        double pillTop = RootStage.ActualHeight - _viewModel.DockMargin.Bottom - pillH;
+        double pillLeft = hitOrigin.X;
+        double pillWidth = DockHitArea.ActualWidth;
+
+        if (immediate || !_pillInitialized)
         {
-            Point origin = DockGlassPill.TranslatePoint(new Point(0, 0), this);
-            var pillRect = new Rect(origin.X, origin.Y, DockGlassPill.ActualWidth, DockGlassPill.ActualHeight);
-            WindowBlurHelper.ApplyRoundedBlurRegion(this, pillRect, DockGlassPill.CornerRadius.TopLeft);
+            _currentPillLeft = pillLeft;
+            _currentPillWidth = pillWidth;
+            _pillInitialized = true;
+            PillVisual.UpdateGeometry(_currentPillLeft, pillTop, _currentPillWidth, pillH, s.DockCornerRadius);
+            ApplyBlurRegion();
         }
-        catch
+        else
         {
-            // Ignore layout transition timing errors
+            AttachRenderLoop();
         }
     }
 
-    #region Cosine / Spring Hover Magnification
+    private void ApplyBlurRegion()
+    {
+        if (!IsLoaded || Visibility != Visibility.Visible) return;
+        Rect r = PillVisual.CurrentPillRect;
+        if (r.Width > 8 && r.Height > 8)
+        {
+            WindowBlurHelper.ApplyRoundedBlurRegion(this, r, PillVisual.CurrentCornerRadius);
+        }
+    }
+
+    #region Vsync-Locked GPU Spring Animation Loop (Zero Layout Passes)
 
     private void OnDockMouseEnter(object sender, MouseEventArgs e)
     {
         _isPointerInside = true;
-        _mousePosInItems = e.GetPosition(DockItemsControl);
-        StartMagnifyLoop();
+        _mousePosInRoot = e.GetPosition(RootStage);
+        AttachRenderLoop();
     }
 
     private void OnDockMouseMove(object sender, MouseEventArgs e)
     {
         _isPointerInside = true;
-        _mousePosInItems = e.GetPosition(DockItemsControl);
-        StartMagnifyLoop();
+        _mousePosInRoot = e.GetPosition(RootStage);
+        AttachRenderLoop();
     }
 
     private void OnDockMouseLeave(object sender, MouseEventArgs e)
     {
         _isPointerInside = false;
-        HideTooltip();
-        StartMagnifyLoop(); // Let icons ease smoothly back to resting size before stopping loop
+        _tooltipTargetOpacity = 0.0;
+        AttachRenderLoop();
     }
 
-    private void StartMagnifyLoop()
+    private void AttachRenderLoop()
     {
-        if (_isMagnifyLoopActive) return;
-        _isMagnifyLoopActive = true;
-        _frameClock.Restart();
-        _lastFrameSeconds = 0;
-        CompositionTarget.Rendering += OnMagnifyRenderFrame;
+        if (_isRenderLoopAttached || Visibility != Visibility.Visible)
+            return;
+
+        _isRenderLoopAttached = true;
+        _renderClock.Restart();
+        _lastFrameSeconds = 0.0;
+        CompositionTarget.Rendering += OnRenderFrame;
     }
 
-    private void StopMagnifyLoop()
+    private void DetachRenderLoop()
     {
-        if (!_isMagnifyLoopActive) return;
-        CompositionTarget.Rendering -= OnMagnifyRenderFrame;
-        _isMagnifyLoopActive = false;
-        _frameClock.Stop();
+        if (!_isRenderLoopAttached) return;
+        CompositionTarget.Rendering -= OnRenderFrame;
+        _isRenderLoopAttached = false;
+        _renderClock.Stop();
     }
 
-    private void OnMagnifyRenderFrame(object? sender, EventArgs e)
+    private void OnRenderFrame(object? sender, EventArgs e)
     {
-        double now = _frameClock.Elapsed.TotalSeconds;
+        double now = _renderClock.Elapsed.TotalSeconds;
         double dt = Math.Clamp(now - _lastFrameSeconds, 0.001, 0.05);
         _lastFrameSeconds = now;
+        RenderTelemetry.RecordFrame("Dock", dt);
 
-        double baseSize = _settings.Current.DockIconSize;
-        double maxScale = _settings.Current.DockMagnificationScale;
-        double influenceRadius = baseSize * 2.55;
-
-        // Frame-rate independent exponential spring damping (silky at 60Hz, 120Hz, 144Hz)
-        double lerpFactor = 1.0 - Math.Exp(-18.0 * dt);
+        var s = _settings.Current;
+        double baseSize = s.DockIconSize;
+        double maxScale = s.DockMagnificationScale;
+        double radius = baseSize * s.DockMagnificationRadius;
+        double spacing = s.DockIconSpacing;
 
         bool anyMoving = false;
-        DockItem? closestHovered = null;
-        double closestDist = double.MaxValue;
-        double closestCenterXInOuter = 0;
-        double closestTopInOuter = 0;
 
-        for (int i = 0; i < _dockApps.Items.Count; i++)
+        // 1. Auto-hide vertical slide spring
+        if (_autoHideSpring.Step(dt, posEpsilon: 0.25, velEpsilon: 0.5))
+        {
+            anyMoving = true;
+        }
+        AutoHideTranslate.Y = _autoHideSpring.Value;
+
+        // 2. Compute target Gaussian/cosine scale & lift for every icon without touching layout
+        int count = _dockApps.Items.Count;
+        double[] slotCenters = new double[count];
+        double[] extraWidths = new double[count];
+
+        DockItem? hoveredItem = null;
+        double closestDist = double.MaxValue;
+        double hoveredCenterX = 0;
+        double hoveredTopY = 0;
+
+        for (int i = 0; i < count; i++)
         {
             var item = _dockApps.Items[i];
-            if (item.IsSeparator) continue;
+            var container = DockItemsControl.ItemContainerGenerator.ContainerFromIndex(i) as FrameworkElement;
+            if (container != null && container.ActualWidth > 0)
+            {
+                Point p = container.TranslatePoint(new Point(container.ActualWidth * 0.5, 0), RootStage);
+                slotCenters[i] = p.X;
+            }
 
-            double targetSize = baseSize;
+            if (item.IsSeparator)
+            {
+                item.TargetScale = 1.0;
+                item.TargetLift = 0.0;
+                continue;
+            }
+
+            double targetScale = 1.0;
             double targetLift = 0.0;
 
             if (_isPointerInside && !_isContextMenuOpen && maxScale > 1.01)
             {
-                var container = DockItemsControl.ItemContainerGenerator.ContainerFromIndex(i) as FrameworkElement;
-                if (container != null && container.ActualWidth > 0)
+                double dist = Math.Abs(_mousePosInRoot.X - slotCenters[i]);
+                double bell = SpringPhysics.DockBellCurve(dist, radius);
+                targetScale = 1.0 + (maxScale - 1.0) * bell;
+                targetLift = bell * (baseSize * 0.20);
+
+                if (dist < Math.Max(baseSize * 0.68, (baseSize + spacing) * 0.6) && dist < closestDist)
                 {
-                    Point topLeft = container.TranslatePoint(new Point(0, 0), DockItemsControl);
-                    double centerX = topLeft.X + container.ActualWidth * 0.5;
-                    double dist = Math.Abs(_mousePosInItems.X - centerX);
-
-                    if (dist < influenceRadius)
-                    {
-                        double cosineBell = 0.5 * (1.0 + Math.Cos(Math.PI * dist / influenceRadius));
-                        targetSize = baseSize * (1.0 + (maxScale - 1.0) * cosineBell);
-                        targetLift = cosineBell * (baseSize * 0.22);
-                    }
-
-                    if (dist < Math.Max(baseSize * 0.62, container.ActualWidth * 0.55) && dist < closestDist)
-                    {
-                        closestDist = dist;
-                        closestHovered = item;
-                        Point pOuter = container.TranslatePoint(new Point(container.ActualWidth * 0.5, 0), OuterCanvas);
-                        closestCenterXInOuter = pOuter.X;
-                        closestTopInOuter = pOuter.Y - targetLift;
-                    }
+                    closestDist = dist;
+                    hoveredItem = item;
                 }
             }
 
-            double nextSize = item.CurrentSize + (targetSize - item.CurrentSize) * lerpFactor;
-            double nextLift = item.LiftOffset + (targetLift - item.LiftOffset) * lerpFactor;
-
-            if (Math.Abs(nextSize - targetSize) > 0.15 || Math.Abs(nextLift - targetLift) > 0.15)
-            {
-                anyMoving = true;
-            }
-            else
-            {
-                nextSize = targetSize;
-                nextLift = targetLift;
-            }
-
-            item.CurrentSize = nextSize;
-            item.LiftOffset = nextLift;
+            item.TargetScale = targetScale;
+            item.TargetLift = targetLift;
+            extraWidths[i] = (targetScale - 1.0) * (baseSize + spacing * 0.35);
         }
 
-        if (_isPointerInside && !_isContextMenuOpen && closestHovered != null)
+        // 3. Compute smooth horizontal neighbor-push offsets strictly via TranslateTransform.X
+        // Keeps the cursor anchor balanced while spreading neighbors gracefully left and right
+        double totalExtra = 0.0;
+        for (int i = 0; i < count; i++)
+            totalExtra += extraWidths[i];
+
+        double runningExtra = 0.0;
+        for (int i = 0; i < count; i++)
         {
-            ShowTooltip(closestHovered.Title, closestCenterXInOuter, closestTopInOuter);
+            var item = _dockApps.Items[i];
+            double halfCurrent = extraWidths[i] * 0.5;
+            item.TargetOffsetX = (runningExtra + halfCurrent) - (totalExtra * 0.5);
+            runningExtra += extraWidths[i];
+
+            // Exponential spring interpolation (ultra-crisp ~22 rad/s tracking)
+            double scale = item.RenderScale;
+            double offX = item.RenderOffsetX;
+            double lift = item.CurrentLift;
+
+            if (SpringPhysics.StepExponential(ref scale, item.TargetScale, 21.0, dt, 0.0015))
+                anyMoving = true;
+            if (SpringPhysics.StepExponential(ref offX, item.TargetOffsetX, 21.0, dt, 0.12))
+                anyMoving = true;
+            if (SpringPhysics.StepExponential(ref lift, item.TargetLift, 21.0, dt, 0.12))
+                anyMoving = true;
+
+            // Launch bounce (runs inside vsync loop, zero DispatcherTimer!)
+            double bounceY = 0.0;
+            if (item.BouncePhase >= 0.0)
+            {
+                item.BouncePhase += dt / 0.56;
+                if (item.BouncePhase >= 1.0)
+                {
+                    item.BouncePhase = -1.0;
+                }
+                else
+                {
+                    double wave = Math.Abs(Math.Sin(item.BouncePhase * Math.PI * 2.0));
+                    double decay = 1.0 - item.BouncePhase * 0.52;
+                    bounceY = wave * decay * 20.0;
+                    anyMoving = true;
+                }
+            }
+
+            item.RenderScale = scale;
+            item.RenderOffsetX = offX;
+            item.CurrentLift = lift;
+            item.RenderOffsetY = -(lift + bounceY);
+
+            if (ReferenceEquals(item, hoveredItem))
+            {
+                hoveredCenterX = slotCenters[i] + offX;
+                double scaledHeight = baseSize * scale;
+                double baseBottomY = RootStage.ActualHeight - _viewModel.DockMargin.Bottom - 16.5;
+                hoveredTopY = baseBottomY - scaledHeight - lift;
+            }
+        }
+
+        // 4. Smoothly expand the GPU-drawn frosted glass pill to track the spread icons (zero layout passes!)
+        if (DockHitArea.ActualWidth > 8)
+        {
+            Point hitOrigin = DockHitArea.TranslatePoint(new Point(0, 0), RootStage);
+            double pillH = baseSize + 20.0;
+            double pillTop = RootStage.ActualHeight - _viewModel.DockMargin.Bottom - pillH;
+            double targetPillWidth = DockHitArea.ActualWidth + totalExtra;
+            double targetPillLeft = hitOrigin.X - totalExtra * 0.5;
+
+            if (SpringPhysics.StepExponential(ref _currentPillLeft, targetPillLeft, 21.0, dt, 0.15))
+                anyMoving = true;
+            if (SpringPhysics.StepExponential(ref _currentPillWidth, targetPillWidth, 21.0, dt, 0.15))
+                anyMoving = true;
+
+            PillVisual.UpdateGeometry(_currentPillLeft, pillTop, _currentPillWidth, pillH, s.DockCornerRadius);
+        }
+
+        // 5. Smooth floating hover tooltip via GPU TranslateTransform + Opacity
+        if (_isPointerInside && !_isContextMenuOpen && hoveredItem != null && !string.IsNullOrWhiteSpace(hoveredItem.Title))
+        {
+            if (_viewModel.HoverTooltipText != hoveredItem.Title)
+            {
+                _viewModel.HoverTooltipText = hoveredItem.Title;
+                TooltipPill.UpdateLayout();
+            }
+
+            _tooltipTargetX = hoveredCenterX - TooltipPill.ActualWidth * 0.5;
+            _tooltipTargetY = Math.Max(6.0, hoveredTopY - TooltipPill.ActualHeight - 12.0);
+            _tooltipTargetOpacity = 1.0;
+
+            if (_tooltipOpacity < 0.02)
+            {
+                // Snap position immediately on first appearance so it doesn't fly across the screen
+                _tooltipX = _tooltipTargetX;
+                _tooltipY = _tooltipTargetY;
+            }
         }
         else
         {
-            HideTooltip();
+            _tooltipTargetOpacity = 0.0;
         }
 
-        // Stop subscribing to CompositionTarget.Rendering once settled -> 0% idle GPU/CPU!
+        if (SpringPhysics.StepExponential(ref _tooltipX, _tooltipTargetX, 26.0, dt, 0.2))
+            anyMoving = true;
+        if (SpringPhysics.StepExponential(ref _tooltipY, _tooltipTargetY, 26.0, dt, 0.2))
+            anyMoving = true;
+        if (SpringPhysics.StepExponential(ref _tooltipOpacity, _tooltipTargetOpacity, 20.0, dt, 0.01))
+            anyMoving = true;
+
+        TooltipTranslate.X = _tooltipX;
+        TooltipTranslate.Y = _tooltipY;
+        TooltipPill.Opacity = _tooltipOpacity;
+
+        // Detach cleanly when idle so CPU/GPU drops to 0%
         if (!_isPointerInside && !anyMoving)
         {
-            StopMagnifyLoop();
-            RepositionDock();
+            DetachRenderLoop();
+            ApplyBlurRegion();
         }
-    }
-
-    private void ShowTooltip(string title, double centerXInOuter, double iconTopInOuter)
-    {
-        if (string.IsNullOrWhiteSpace(title))
-        {
-            HideTooltip();
-            return;
-        }
-
-        _viewModel.HoverTooltipText = title;
-        TooltipPill.UpdateLayout();
-
-        double x = centerXInOuter - TooltipPill.ActualWidth * 0.5 - OuterCanvas.Padding.Left;
-        double y = Math.Max(4, iconTopInOuter - TooltipPill.ActualHeight - 14) - OuterCanvas.Padding.Top;
-
-        TooltipTranslate.X = x;
-        TooltipTranslate.Y = y;
-
-        if (TooltipPill.Opacity < 0.99)
-            TooltipPill.Opacity = 1.0;
-    }
-
-    private void HideTooltip()
-    {
-        if (TooltipPill.Opacity > 0.01)
-            TooltipPill.Opacity = 0.0;
     }
 
     #endregion
@@ -333,12 +458,15 @@ public partial class DockWindow : Window
             return;
 
         e.Handled = true;
-        HideTooltip();
+        _tooltipTargetOpacity = 0.0;
 
-        Rect iconScreenPixels = GetElementScreenPixels(fe);
+        Rect iconScreenPixels = GetIconVisualScreenPixels(fe, item);
 
         if (!item.IsRunning)
-            PlayLaunchBounce(item);
+        {
+            item.BouncePhase = 0.0;
+            AttachRenderLoop();
+        }
 
         await _dockApps.HandleItemClickAsync(item, iconScreenPixels);
     }
@@ -349,7 +477,7 @@ public partial class DockWindow : Window
             return;
 
         e.Handled = true;
-        HideTooltip();
+        _tooltipTargetOpacity = 0.0;
 
         var menu = new ContextMenu
         {
@@ -364,7 +492,7 @@ public partial class DockWindow : Window
         };
         openItem.Click += async (_, _) =>
         {
-            Rect rect = GetElementScreenPixels(fe);
+            Rect rect = GetIconVisualScreenPixels(fe, item);
             await _dockApps.HandleItemClickAsync(item, rect);
         };
         menu.Items.Add(openItem);
@@ -377,7 +505,8 @@ public partial class DockWindow : Window
         };
         newInstanceItem.Click += (_, _) =>
         {
-            PlayLaunchBounce(item);
+            item.BouncePhase = 0.0;
+            AttachRenderLoop();
             _dockApps.LaunchItem(item);
         };
         menu.Items.Add(newInstanceItem);
@@ -401,45 +530,29 @@ public partial class DockWindow : Window
         menu.Items.Add(closeItem);
 
         _isContextMenuOpen = true;
-        menu.Closed += (_, _) => _isContextMenuOpen = false;
+        menu.Closed += (_, _) =>
+        {
+            _isContextMenuOpen = false;
+            AttachRenderLoop();
+        };
         menu.IsOpen = true;
     }
 
-    private Rect GetElementScreenPixels(FrameworkElement element)
+    private Rect GetIconVisualScreenPixels(FrameworkElement element, DockItem item)
     {
         try
         {
             Point tl = element.PointToScreen(new Point(0, 0));
             Point br = element.PointToScreen(new Point(element.ActualWidth, element.ActualHeight));
-            return new Rect(tl.X, tl.Y, Math.Max(16, br.X - tl.X), Math.Max(16, br.Y - tl.Y));
+            var source = PresentationSource.FromVisual(this);
+            Matrix toDevice = source?.CompositionTarget?.TransformToDevice ?? Matrix.Identity;
+            double offsetPx = item.RenderOffsetX * toDevice.M11;
+            return new Rect(tl.X + offsetPx, tl.Y, Math.Max(20, br.X - tl.X), Math.Max(20, br.Y - tl.Y));
         }
         catch
         {
-            return new Rect(Left + Width / 2 - 25, Top + Height - 60, 50, 50);
+            return GetCenterScreenPixels();
         }
-    }
-
-    private static void PlayLaunchBounce(DockItem item)
-    {
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-        var sw = Stopwatch.StartNew();
-        const double totalMs = 520.0;
-
-        timer.Tick += (_, _) =>
-        {
-            double t = sw.Elapsed.TotalMilliseconds / totalMs;
-            if (t >= 1.0)
-            {
-                item.BounceOffset = 0;
-                timer.Stop();
-                return;
-            }
-            // Two diminishing macOS-style launch hops
-            double wave = Math.Abs(Math.Sin(t * Math.PI * 2.0));
-            double decay = 1.0 - t * 0.55;
-            item.BounceOffset = wave * decay * 18.0;
-        };
-        timer.Start();
     }
 
     #endregion
@@ -456,41 +569,39 @@ public partial class DockWindow : Window
                 f.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase));
 
             e.Effects = valid ? DragDropEffects.Copy : DragDropEffects.None;
-            _viewModel.IsDragOver = valid;
+            PillVisual.SetDragOver(valid);
         }
         else
         {
             e.Effects = DragDropEffects.None;
-            _viewModel.IsDragOver = false;
+            PillVisual.SetDragOver(false);
         }
         e.Handled = true;
     }
 
     private void OnDockDragLeave(object sender, DragEventArgs e)
     {
-        _viewModel.IsDragOver = false;
+        PillVisual.SetDragOver(false);
     }
 
     private void OnDockDrop(object sender, DragEventArgs e)
     {
-        _viewModel.IsDragOver = false;
+        PillVisual.SetDragOver(false);
         if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
 
         if (e.Data.GetData(DataFormats.FileDrop) is string[] files)
         {
             foreach (string file in files)
-            {
                 _dockApps.TryPinDroppedFile(file);
-            }
         }
         e.Handled = true;
     }
 
     #endregion
 
-    #region Auto-Hide
+    #region Auto-Hide State Check (Animated via Vsync Spring)
 
-    private void OnAutoHideTick(object? sender, EventArgs e)
+    private void OnAutoHidePollTick(object? sender, EventArgs e)
     {
         if (Visibility != Visibility.Visible || !_settings.Current.DockAutoHide)
             return;
@@ -502,7 +613,6 @@ public partial class DockWindow : Window
             return;
         }
 
-        // Check cursor distance to bottom edge of primary monitor
         if (Win32Native.GetCursorPos(out var pt))
         {
             var source = PresentationSource.FromVisual(this);
@@ -510,10 +620,11 @@ public partial class DockWindow : Window
             Point cursorDip = fromDevice.Transform(new Point(pt.X, pt.Y));
 
             bool atBottomEdge = cursorDip.Y >= SystemParameters.PrimaryScreenHeight - 5.0;
-            bool insideDockBand = cursorDip.X >= Left && cursorDip.X <= Left + ActualWidth &&
-                                  cursorDip.Y >= Top + OuterCanvas.Padding.Top;
+            Rect pill = PillVisual.CurrentPillRect;
+            bool insidePill = cursorDip.X >= pill.Left && cursorDip.X <= pill.Right &&
+                              cursorDip.Y >= Top + pill.Top;
 
-            if (atBottomEdge || (!_isAutoHidden && insideDockBand))
+            if (atBottomEdge || (!_isAutoHidden && insidePill))
             {
                 _autoHideTriggerTime = DateTime.MinValue;
                 if (_isAutoHidden) SetAutoHidden(false);
@@ -521,8 +632,13 @@ public partial class DockWindow : Window
             }
         }
 
-        // Hide when a foreground window is maximized or overlaps the dock pill
-        Rect dockPixels = GetElementScreenPixels(DockGlassPill);
+        Rect pillDip = PillVisual.CurrentPillRect;
+        var src = PresentationSource.FromVisual(this);
+        Matrix toDevice = src?.CompositionTarget?.TransformToDevice ?? Matrix.Identity;
+        Point pTl = toDevice.Transform(new Point(Left + pillDip.Left, Top + pillDip.Top));
+        Point pBr = toDevice.Transform(new Point(Left + pillDip.Right, Top + pillDip.Bottom));
+        var dockPixels = new Rect(pTl.X, pTl.Y, Math.Max(1, pBr.X - pTl.X), Math.Max(1, pBr.Y - pTl.Y));
+
         bool shouldHide = WindowEnumerator.IsForegroundMaximizedOrOverlapping(dockPixels);
 
         if (shouldHide)
@@ -545,20 +661,16 @@ public partial class DockWindow : Window
         if (_isAutoHidden == hidden) return;
         _isAutoHidden = hidden;
 
-        double targetY = hidden ? (DockGlassPill.ActualHeight + 28.0) : 0.0;
-        var anim = new DoubleAnimation(targetY, TimeSpan.FromMilliseconds(260))
-        {
-            EasingFunction = new CubicEase { EasingMode = hidden ? EasingMode.EaseIn : EasingMode.EaseOut }
-        };
-        AutoHideTranslate.BeginAnimation(TranslateTransform.YProperty, anim);
+        _autoHideSpring.Target = hidden ? (_settings.Current.DockIconSize + 44.0) : 0.0;
+        AttachRenderLoop();
     }
 
     #endregion
 
     protected override void OnClosed(EventArgs e)
     {
-        StopMagnifyLoop();
-        _autoHideTimer.Stop();
+        DetachRenderLoop();
+        _autoHidePollTimer.Stop();
         _dockApps.ItemsLayoutChanged -= OnItemsLayoutChanged;
         _settings.SettingsChanged -= OnSettingsChanged;
         base.OnClosed(e);

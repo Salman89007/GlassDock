@@ -4,6 +4,11 @@ using System.Windows.Media;
 
 namespace GlassDock.Models;
 
+/// <summary>
+/// Represents an icon slot on the Floating Dock.
+/// Layout dimensions (BaseSize) stay constant during hover; all magnification, horizontal neighbor push,
+/// vertical lift, and launch bounce are driven strictly via GPU RenderTransform properties.
+/// </summary>
 public sealed class DockItem : INotifyPropertyChanged
 {
     private string _title = string.Empty;
@@ -17,9 +22,22 @@ public sealed class DockItem : INotifyPropertyChanged
     private bool _isActive;
     private bool _isMinimized;
     private bool _isSeparator;
-    private double _currentSize = 50.0;
-    private double _liftOffset;
-    private double _bounceOffset;
+
+    // Layout properties (only change when user edits settings in Dock Studio, NEVER on hover)
+    private double _baseSize = 50.0;
+    private double _halfSpacing = 4.0;
+
+    // GPU RenderTransform-only animation state (mutated at 60-120+ FPS with zero WPF layout passes)
+    private double _renderScale = 1.0;
+    private double _renderOffsetX;
+    private double _renderOffsetY;
+
+    // Internal spring simulation fields (accessed directly by DockWindow's render loop)
+    internal double TargetScale = 1.0;
+    internal double TargetOffsetX;
+    internal double TargetLift;
+    internal double CurrentLift;
+    internal double BouncePhase = -1.0; // >= 0 while playing launch bounce
 
     public string Id { get; init; } = string.Empty;
 
@@ -102,39 +120,43 @@ public sealed class DockItem : INotifyPropertyChanged
         set => SetField(ref _isMinimized, value);
     }
 
-    public double CurrentSize
+    public double BaseSize
     {
-        get => _currentSize;
-        set => SetField(ref _currentSize, value);
+        get => _baseSize;
+        set => SetField(ref _baseSize, value);
     }
 
-    public double LiftOffset
+    public double HalfSpacing
     {
-        get => _liftOffset;
+        get => _halfSpacing;
         set
         {
-            if (SetField(ref _liftOffset, value))
-            {
-                OnPropertyChanged(nameof(TotalVerticalOffset));
-            }
+            if (SetField(ref _halfSpacing, value))
+                OnPropertyChanged(nameof(ItemMargin));
         }
     }
 
-    public double BounceOffset
+    public System.Windows.Thickness ItemMargin => new(_halfSpacing, 0, _halfSpacing, 0);
+
+    public double RenderScale
     {
-        get => _bounceOffset;
-        set
-        {
-            if (SetField(ref _bounceOffset, value))
-            {
-                OnPropertyChanged(nameof(TotalVerticalOffset));
-            }
-        }
+        get => _renderScale;
+        set => SetField(ref _renderScale, value);
     }
 
-    public double TotalVerticalOffset => -(_liftOffset + _bounceOffset);
+    public double RenderOffsetX
+    {
+        get => _renderOffsetX;
+        set => SetField(ref _renderOffsetX, value);
+    }
 
-    public double IndicatorWidth => IsActive ? 14.0 : 5.0;
+    public double RenderOffsetY
+    {
+        get => _renderOffsetY;
+        set => SetField(ref _renderOffsetY, value);
+    }
+
+    public double IndicatorWidth => IsActive ? 16.0 : 5.0;
     public double IndicatorOpacity => IsRunning ? 1.0 : 0.0;
 
     public List<IntPtr> WindowHandles { get; } = new();
