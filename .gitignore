@@ -1,0 +1,25 @@
+# .NET / Visual Studio / WPF
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+publish/
+artifacts/
+
+# Build & Release outputs
+*.exe
+*.dll
+*.pdb
+!Assets/*.ico
+
+# Rider / VS Code
+.idea/
+.vscode/
+
+# OS files
+Thumbs.db
+Desktop.ini
+.DS_Store
