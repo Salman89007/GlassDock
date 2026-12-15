@@ -46,7 +46,7 @@
             <ui:ToggleSwitch IsChecked="{Binding IslandVolumeHudEnabled}" />
         </ui:CardControl>
 
-        <ui:CardControl Icon="{ui:SymbolIcon BatteryCharge24}" Margin="0,0,0,22">
+        <ui:CardControl Icon="{ui:SymbolIcon BatteryCharge24}" Margin="0,0,0,10">
             <ui:CardControl.Header>
                 <StackPanel>
                     <TextBlock Text="Battery &amp; Charging Alerts" FontSize="14" FontWeight="Medium" />
@@ -54,6 +54,16 @@
                 </StackPanel>
             </ui:CardControl.Header>
             <ui:ToggleSwitch IsChecked="{Binding IslandBatteryAlertsEnabled}" />
+        </ui:CardControl>
+
+        <ui:CardControl Icon="{ui:SymbolIcon Eye24}" Margin="0,0,0,22">
+            <ui:CardControl.Header>
+                <StackPanel>
+                    <TextBlock Text="Show Capsule When Idle" FontSize="14" FontWeight="Medium" />
+                    <TextBlock Text="Keep the black notch capsule visible when no media or alert is active (when off, touch top-center edge to peek)" FontSize="12" Opacity="0.68" />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ui:ToggleSwitch IsChecked="{Binding IslandShowWhenIdle}" />
         </ui:CardControl>
 
         <TextBlock Text="INTERACTION &amp; SIZE" FontSize="11.5" FontWeight="Bold" Opacity="0.6" Margin="2,0,0,10" />

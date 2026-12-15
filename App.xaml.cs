@@ -23,6 +23,7 @@ public partial class App : Application
     private MediaService? _mediaService;
     private AudioService? _audioService;
     private BatteryService? _batteryService;
+    private TaskbarAutoHideService? _taskbarAutoHideService;
     private TrayIconService? _trayIconService;
 
     private MainViewModel? _mainViewModel;
@@ -35,12 +36,16 @@ public partial class App : Application
     {
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
+            SafeRestoreTaskbar();
             WriteCrashLog(args.ExceptionObject?.ToString() ?? "Unknown AppDomain exception");
         };
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => SafeRestoreTaskbar();
         DispatcherUnhandledException += (_, args) =>
         {
+            SafeRestoreTaskbar();
             WriteCrashLog(args.Exception.ToString());
         };
+        SessionEnding += (_, _) => SafeRestoreTaskbar();
 
         base.OnStartup(e);
 
@@ -65,6 +70,11 @@ public partial class App : Application
         StartSecondInstanceListener();
 
         _settingsService = new SettingsService();
+        _taskbarAutoHideService = new TaskbarAutoHideService(_settingsService.ConfigDirectory);
+        _taskbarAutoHideService.SetTaskbarHidden(
+            _settingsService.Current.DockEnabled && _settingsService.Current.HideWindowsTaskbar);
+        _settingsService.SettingsChanged += OnSettingsChanged;
+
         _magicLampService = new MagicLampService(_settingsService);
         _dockAppService = new DockAppService(_settingsService, _magicLampService);
         _mediaService = new MediaService();
@@ -72,7 +82,11 @@ public partial class App : Application
         _batteryService = new BatteryService();
 
         _dockWindow = new DockWindow(_settingsService, _dockAppService);
+        _dockWindow.OpenStudioRequested += OpenDashboard;
+        _dockWindow.ExitAppRequested += () => Shutdown();
+
         _islandWindow = new IslandWindow(_settingsService, _mediaService, _audioService, _batteryService);
+        _islandWindow.OpenStudioRequested += OpenDashboard;
 
         _mainViewModel = new MainViewModel(
             _settingsService,
@@ -103,7 +117,7 @@ public partial class App : Application
         _trayIconService.ReloadDockRequested += () => _dockAppService?.Reload();
         _trayIconService.ExitRequested += () => Shutdown();
 
-        // Background fullscreen poll (not a UI animation timer)
+        // Background fullscreen & taskbar-hide watchdog poll (not a UI animation timer)
         _fullscreenPollTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
             Interval = TimeSpan.FromMilliseconds(550)
@@ -115,6 +129,18 @@ public partial class App : Application
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
         await _mediaService.InitializeAsync();
+    }
+
+    private void SafeRestoreTaskbar()
+    {
+        try
+        {
+            _taskbarAutoHideService?.Dispose();
+        }
+        catch
+        {
+            // Never throw during shutdown/crash handler
+        }
     }
 
     private void StartSecondInstanceListener()
@@ -145,6 +171,8 @@ public partial class App : Application
     {
         if (_settingsService == null) return;
 
+        _taskbarAutoHideService?.EnsureApplied();
+
         bool hide = _settingsService.Current.HideInFullscreen && FullscreenDetector.IsFullscreenAppActive();
         _dockWindow?.SetFullscreenHidden(hide);
         _islandWindow?.SetFullscreenHidden(hide);
@@ -154,6 +182,7 @@ public partial class App : Application
     {
         Dispatcher.InvokeAsync(() =>
         {
+            _taskbarAutoHideService?.EnsureApplied();
             _dockWindow?.PositionStageOnPrimaryMonitor();
             _islandWindow?.PositionTopCenter();
         });
@@ -166,6 +195,12 @@ public partial class App : Application
         {
             Dispatcher.InvokeAsync(() => _settingsService.Save(raiseEvent: true));
         }
+    }
+
+    private void OnSettingsChanged(Models.AppSettings settings)
+    {
+        _taskbarAutoHideService?.SetTaskbarHidden(settings.DockEnabled && settings.HideWindowsTaskbar);
+        _dockWindow?.PositionStageOnPrimaryMonitor();
     }
 
     private void OpenDashboard()
@@ -198,6 +233,8 @@ public partial class App : Application
     {
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+        if (_settingsService != null)
+            _settingsService.SettingsChanged -= OnSettingsChanged;
         _fullscreenPollTimer?.Stop();
 
         _ipcCts?.Cancel();
@@ -214,6 +251,7 @@ public partial class App : Application
         _mediaService?.Dispose();
         _audioService?.Dispose();
         _batteryService?.Dispose();
+        SafeRestoreTaskbar();
 
         try
         {

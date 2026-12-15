@@ -156,8 +156,8 @@ public sealed class DockItem : INotifyPropertyChanged
         set => SetField(ref _renderOffsetY, value);
     }
 
-    public double IndicatorWidth => IsActive ? 16.0 : 5.0;
-    public double IndicatorOpacity => IsRunning ? 1.0 : 0.0;
+    public double IndicatorWidth => IsActive ? 6.5 : 5.0;
+    public double IndicatorOpacity => IsRunning ? (IsActive ? 1.0 : 0.78) : 0.0;
 
     public List<IntPtr> WindowHandles { get; } = new();
 

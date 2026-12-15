@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
 using GlassDock.Models;
+using GlassDock.Native;
 using GlassDock.Services;
 using GlassDock.Views;
 
@@ -19,11 +20,26 @@ public sealed class PinnedAppItemVm
     public ImageSource? Icon { get; init; }
 }
 
-public sealed class AccentSwatchVm
+public sealed class AccentSwatchVm : INotifyPropertyChanged
 {
+    private bool _isSelected;
+
     public string Name { get; init; } = string.Empty;
     public string Hex { get; init; } = "#60A5FA";
     public Brush SwatchBrush { get; init; } = Brushes.DodgerBlue;
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected == value) return;
+            _isSelected = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
 }
 
 public sealed class MainViewModel : INotifyPropertyChanged
@@ -75,12 +91,14 @@ public sealed class MainViewModel : INotifyPropertyChanged
             Application.Current?.Dispatcher.InvokeAsync(() =>
             {
                 RebuildPinnedAppsList();
+                SyncSelectedSwatch();
                 RefreshTelemetry();
                 OnPropertyChanged(string.Empty);
             });
         };
 
         RebuildPinnedAppsList();
+        SyncSelectedSwatch();
         RefreshTelemetry();
     }
 
@@ -89,6 +107,15 @@ public sealed class MainViewModel : INotifyPropertyChanged
         var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
         brush.Freeze();
         return new AccentSwatchVm { Name = name, Hex = hex, SwatchBrush = brush };
+    }
+
+    private void SyncSelectedSwatch()
+    {
+        string currentHex = _settings.Current.AccentTintHex;
+        foreach (var swatch in AccentSwatches)
+        {
+            swatch.IsSelected = string.Equals(swatch.Hex, currentHex, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     public string ConfigDirectory => _settings.ConfigDirectory;
@@ -159,6 +186,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
         set { _settings.Update(s => s.DockAutoHide = value); OnPropertyChanged(); }
     }
 
+    public bool HideWindowsTaskbar
+    {
+        get => _settings.Current.HideWindowsTaskbar;
+        set { _settings.Update(s => s.HideWindowsTaskbar = value); OnPropertyChanged(); }
+    }
+
     // Magic Lamp
     public bool MagicLampEnabled
     {
@@ -208,6 +241,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         get => _settings.Current.IslandBatteryAlertsEnabled;
         set { _settings.Update(s => s.IslandBatteryAlertsEnabled = value); OnPropertyChanged(); }
+    }
+
+    public bool IslandShowWhenIdle
+    {
+        get => _settings.Current.IslandShowWhenIdle;
+        set { _settings.Update(s => s.IslandShowWhenIdle = value); OnPropertyChanged(); }
     }
 
     public int IslandHoverExpandDelayMs
@@ -265,7 +304,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public string AccentTintHex
     {
         get => _settings.Current.AccentTintHex;
-        set { _settings.Update(s => s.AccentTintHex = value); OnPropertyChanged(); }
+        set
+        {
+            _settings.Update(s => s.AccentTintHex = value);
+            SyncSelectedSwatch();
+            OnPropertyChanged();
+        }
     }
 
     // System
@@ -387,9 +431,10 @@ public sealed class MainViewModel : INotifyPropertyChanged
         var dockWin = _getDockWindow();
         if (mainWin == null) return;
 
+        Rect monPx = WindowBlurHelper.GetPrimaryMonitorBoundsPixels();
         Rect targetPixels = dockWin != null
             ? dockWin.GetCenterScreenPixels()
-            : new Rect(SystemParameters.PrimaryScreenWidth * 0.5 - 28, SystemParameters.WorkArea.Bottom - 56, 56, 56);
+            : new Rect(monPx.Left + monPx.Width * 0.5 - 28, monPx.Bottom - 56, 56, 56);
 
         await _magicLamp.PlayLivePreviewAsync(mainWin, targetPixels);
     }

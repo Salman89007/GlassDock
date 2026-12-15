@@ -74,8 +74,8 @@
             <StackPanel>
                 <DockPanel Margin="0,0,0,14">
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="GlassDock v2.0.0" FontSize="15" FontWeight="SemiBold" />
-                        <TextBlock Text="https://github.com/Salman89007/GlassDock" FontSize="12" Foreground="#60A5FA" Margin="0,2,0,0" />
+                        <TextBlock Text="GlassDock v2.1.0" FontSize="15" FontWeight="SemiBold" />
+                        <TextBlock Text="https://github.com/Salman89007/GlassDock" FontSize="12" Foreground="#3B82F6" Margin="0,2,0,0" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <ui:Button Content="GitHub Repo" Icon="{ui:SymbolIcon Globe24}" Margin="0,0,8,0" Click="OnOpenGitHubClick" />

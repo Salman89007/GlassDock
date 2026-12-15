@@ -3,135 +3,202 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
     <StackPanel>
-        <!-- Hero Banner -->
-        <Border Padding="24,22"
-                CornerRadius="16"
-                Margin="0,0,0,20"
-                BorderBrush="#3660A5FA"
-                BorderThickness="1">
+        <DockPanel Margin="2,0,2,18">
+            <StackPanel>
+                <TextBlock Text="Good to see you" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TextBlock Text="Your desktop, in motion." FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="29" FontWeight="SemiBold" Margin="0,2,0,0" />
+            </StackPanel>
+            <Border HorizontalAlignment="Right" VerticalAlignment="Center" Padding="11,7" CornerRadius="20"
+                    Background="#2210B981" BorderBrush="#4810B981" BorderThickness="1">
+                <StackPanel Orientation="Horizontal">
+                    <Ellipse Width="7" Height="7" Fill="#10B981" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock Text="STUDIO READY" FontSize="10" FontWeight="Bold" Foreground="#10B981" VerticalAlignment="Center" />
+                </StackPanel>
+            </Border>
+        </DockPanel>
+
+        <!-- Product hero and miniature desktop preview (always dark obsidian showcase for high contrast in Light & Dark themes) -->
+        <Border CornerRadius="20" Margin="0,0,0,20" BorderBrush="#4860A5FA" BorderThickness="1" ClipToBounds="True">
             <Border.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop Color="#2C3B82F6" Offset="0" />
-                    <GradientStop Color="#1F8B5CF6" Offset="0.6" />
-                    <GradientStop Color="#140F172A" Offset="1" />
+                    <GradientStop Color="#F4172544" Offset="0" />
+                    <GradientStop Color="#F619163B" Offset="0.52" />
+                    <GradientStop Color="#FA0D1324" Offset="1" />
                 </LinearGradientBrush>
             </Border.Background>
-            <Grid>
+            <Grid MinHeight="238">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="1.05*" />
+                    <ColumnDefinition Width="0.95*" />
                 </Grid.ColumnDefinitions>
-
-                <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                    <TextBlock Text="GlassDock Studio"
-                               FontFamily="Segoe UI Variable Display, Segoe UI"
-                               FontSize="24"
-                               FontWeight="SemiBold" />
-                    <TextBlock Text="GPU-accelerated spring physics, 24×24 two-phase Magic Lamp Genie warp, and live Dynamic Island."
-                               FontSize="13"
-                               Opacity="0.78"
-                               TextWrapping="Wrap"
-                               Margin="0,5,16,0" />
+                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="26,24,14,24">
+                    <Border Padding="9,5" CornerRadius="12" Background="#333B82F6" HorizontalAlignment="Left" Margin="0,0,0,13">
+                        <TextBlock Text="GLASSDOCK  ·  STUDIO v2.1" FontSize="9.5" FontWeight="Bold" Foreground="#BFDBFE" />
+                    </Border>
+                    <TextBlock Text="A calmer way to move" FontFamily="Segoe UI Variable Display, Segoe UI"
+                               Foreground="#F8FAFC" FontSize="25" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Text="through your desktop." FontFamily="Segoe UI Variable Display, Segoe UI"
+                               Foreground="#F8FAFC" FontSize="25" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Text="Your dock hides the Windows taskbar cleanly, Dynamic Island tucks away until needed, and Magic Lamp warps at display refresh rate."
+                               Foreground="#CBD5E1" FontSize="12.5"
+                               TextWrapping="Wrap" MaxWidth="395" Margin="0,9,16,17" />
+                    <StackPanel Orientation="Horizontal">
+                        <ui:Button Content="Preview Magic Lamp" Icon="{ui:SymbolIcon Sparkle24}" Appearance="Primary"
+                                   Padding="14,8" Margin="0,0,8,0" Click="OnTestMagicLampClick" />
+                        <ui:Button Content="Refresh dock" Icon="{ui:SymbolIcon ArrowClockwise24}" Appearance="Secondary"
+                                   Foreground="#F8FAFC" Background="#24FFFFFF" BorderBrush="#38FFFFFF"
+                                   Padding="13,8" Click="OnReloadDockClick" />
+                    </StackPanel>
                 </StackPanel>
 
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <ui:Button Content="Test Magic Lamp"
-                               Icon="{ui:SymbolIcon Sparkle24}"
-                               Appearance="Primary"
-                               Padding="16,9"
-                               Margin="0,0,10,0"
-                               Click="OnTestMagicLampClick" />
-                    <ui:Button Content="Reload Dock"
-                               Icon="{ui:SymbolIcon ArrowClockwise24}"
-                               Appearance="Secondary"
-                               Padding="14,9"
-                               Click="OnReloadDockClick" />
-                </StackPanel>
+                <Grid Grid.Column="1" Margin="4,18,20,18" MinHeight="190">
+                    <Border CornerRadius="15" Background="#CC090D18" BorderBrush="#2EFFFFFF" BorderThickness="1" />
+                    <Grid Margin="12">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <DockPanel>
+                            <TextBlock Text="DESKTOP PREVIEW" FontSize="9" FontWeight="Bold" Foreground="#94A3B8" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Ellipse Width="6" Height="6" Fill="#F87171" Margin="0,0,4,0" />
+                                <Ellipse Width="6" Height="6" Fill="#FBBF24" Margin="0,0,4,0" />
+                                <Ellipse Width="6" Height="6" Fill="#34D399" />
+                            </StackPanel>
+                        </DockPanel>
+                        <Grid Grid.Row="1" Margin="0,12,0,10">
+                            <Border CornerRadius="11" Background="#18283F60" BorderBrush="#20FFFFFF" BorderThickness="1" />
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Border Padding="12,5" CornerRadius="12" Background="#D80A0D14" BorderBrush="#33FFFFFF" BorderThickness="1" HorizontalAlignment="Center" Margin="0,0,0,19">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse Width="6" Height="6" Fill="#60A5FA" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                        <TextBlock Text="Media controls · ready" FontSize="9" Foreground="#E2E8F0" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Padding="11,7" CornerRadius="17" Background="#D91A1C25" BorderBrush="#40FFFFFF" BorderThickness="1" HorizontalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border Width="27" Height="27" CornerRadius="8" Background="#314F46A5" Margin="0,0,8,0">
+                                            <ui:SymbolIcon Symbol="Home24" FontSize="14" Foreground="#C4B5FD" />
+                                        </Border>
+                                        <Border Width="27" Height="27" CornerRadius="8" Background="#314F91D5" Margin="0,0,8,0">
+                                            <ui:SymbolIcon Symbol="Globe24" FontSize="14" Foreground="#BFDBFE" />
+                                        </Border>
+                                        <Border Width="27" Height="27" CornerRadius="8" Background="#3134D399" Margin="0,0,8,0">
+                                            <ui:SymbolIcon Symbol="FolderOpen24" FontSize="14" Foreground="#A7F3D0" />
+                                        </Border>
+                                        <Border Width="27" Height="27" CornerRadius="8" Background="#31F59E0B">
+                                            <ui:SymbolIcon Symbol="Settings24" FontSize="14" Foreground="#FDE68A" />
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Grid>
+                        <DockPanel Grid.Row="2">
+                            <TextBlock Text="FLOATING DOCK" FontSize="8.5" FontWeight="Bold" Foreground="#94A3B8" />
+                            <TextBlock Text="SPRING MAGNIFICATION" FontSize="8.5" FontWeight="SemiBold" Foreground="#86EFAC" HorizontalAlignment="Right" />
+                        </DockPanel>
+                    </Grid>
+                </Grid>
             </Grid>
         </Border>
 
-        <!-- Live Module Status Cards -->
-        <TextBlock Text="ACTIVE MODULES" FontSize="11.5" FontWeight="Bold" Opacity="0.6" Margin="2,0,0,10" />
+        <DockPanel Margin="2,0,2,10">
+            <StackPanel>
+                <TextBlock Text="Your setup" FontSize="17" FontWeight="SemiBold" />
+                <TextBlock Text="Everything you need, close at hand." FontSize="11.5" Opacity="0.63" Margin="0,2,0,0" />
+            </StackPanel>
+            <TextBlock Text="3 MODULES" FontSize="9.5" FontWeight="Bold" Foreground="#94A3B8" VerticalAlignment="Center" HorizontalAlignment="Right" />
+        </DockPanel>
 
         <UniformGrid Columns="3" Margin="0,0,0,20">
-            <!-- Floating Dock Card -->
-            <ui:Card Margin="0,0,10,0" Padding="18,16">
+            <ui:Card Margin="0,0,8,0" Padding="16,15">
                 <StackPanel>
-                    <DockPanel Margin="0,0,0,12">
-                        <Border Width="38" Height="38" CornerRadius="10" Background="#283B82F6">
-                            <ui:SymbolIcon Symbol="DockRow24" FontSize="20" Foreground="#60A5FA" />
+                    <DockPanel Margin="0,0,0,13">
+                        <Border Width="36" Height="36" CornerRadius="11" Background="#283B82F6">
+                            <ui:SymbolIcon Symbol="DockRow24" FontSize="19" Foreground="#60A5FA" />
                         </Border>
                         <ui:ToggleSwitch HorizontalAlignment="Right" VerticalAlignment="Center" IsChecked="{Binding DockEnabled}" />
                     </DockPanel>
-                    <TextBlock Text="Floating Dock" FontSize="15" FontWeight="SemiBold" />
-                    <TextBlock Text="{Binding DockStatusSubtitle}" FontSize="12" Opacity="0.72" Margin="0,3,0,0" />
+                    <TextBlock Text="Floating Dock" FontSize="14" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding DockStatusSubtitle}" FontSize="11" Opacity="0.68" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
             </ui:Card>
-
-            <!-- Dynamic Island Card -->
-            <ui:Card Margin="5,0,5,0" Padding="18,16">
+            <ui:Card Margin="4,0" Padding="16,15">
                 <StackPanel>
-                    <DockPanel Margin="0,0,0,12">
-                        <Border Width="38" Height="38" CornerRadius="10" Background="#2806B6D4">
-                            <ui:SymbolIcon Symbol="MusicNote224" FontSize="20" Foreground="#38BDF8" />
+                    <DockPanel Margin="0,0,0,13">
+                        <Border Width="36" Height="36" CornerRadius="11" Background="#2806B6D4">
+                            <ui:SymbolIcon Symbol="MusicNote224" FontSize="19" Foreground="#38BDF8" />
                         </Border>
                         <ui:ToggleSwitch HorizontalAlignment="Right" VerticalAlignment="Center" IsChecked="{Binding IslandEnabled}" />
                     </DockPanel>
-                    <TextBlock Text="Dynamic Island" FontSize="15" FontWeight="SemiBold" />
-                    <TextBlock Text="{Binding IslandStatusSubtitle}" FontSize="12" Opacity="0.72" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="Dynamic Island" FontSize="14" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding IslandStatusSubtitle}" FontSize="11" Opacity="0.68" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
             </ui:Card>
-
-            <!-- Magic Lamp Card -->
-            <ui:Card Margin="10,0,0,0" Padding="18,16">
+            <ui:Card Margin="8,0,0,0" Padding="16,15">
                 <StackPanel>
-                    <DockPanel Margin="0,0,0,12">
-                        <Border Width="38" Height="38" CornerRadius="10" Background="#288B5CF6">
-                            <ui:SymbolIcon Symbol="Sparkle24" FontSize="20" Foreground="#A78BFA" />
+                    <DockPanel Margin="0,0,0,13">
+                        <Border Width="36" Height="36" CornerRadius="11" Background="#288B5CF6">
+                            <ui:SymbolIcon Symbol="Sparkle24" FontSize="19" Foreground="#A78BFA" />
                         </Border>
                         <ui:ToggleSwitch HorizontalAlignment="Right" VerticalAlignment="Center" IsChecked="{Binding MagicLampEnabled}" />
                     </DockPanel>
-                    <TextBlock Text="Magic Lamp Genie" FontSize="15" FontWeight="SemiBold" />
-                    <TextBlock Text="{Binding MagicLampStatusSubtitle}" FontSize="12" Opacity="0.72" Margin="0,3,0,0" />
+                    <TextBlock Text="Magic Lamp Genie" FontSize="14" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding MagicLampStatusSubtitle}" FontSize="11" Opacity="0.68" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
             </ui:Card>
         </UniformGrid>
 
-        <!-- Performance & Engine Telemetry -->
-        <TextBlock Text="PERFORMANCE TELEMETRY" FontSize="11.5" FontWeight="Bold" Opacity="0.6" Margin="2,0,0,10" />
+        <DockPanel Margin="2,0,2,10">
+            <StackPanel>
+                <TextBlock Text="Performance" FontSize="17" FontWeight="SemiBold" />
+                <TextBlock Text="A quick look at how GlassDock is running." FontSize="11.5" Opacity="0.63" Margin="0,2,0,0" />
+            </StackPanel>
+            <TextBlock Text="LIVE TELEMETRY" FontSize="9.5" FontWeight="Bold" Foreground="#94A3B8" VerticalAlignment="Center" HorizontalAlignment="Right" />
+        </DockPanel>
 
-        <UniformGrid Columns="3" Margin="0,0,0,20">
-            <ui:Card Margin="0,0,10,0" Padding="16,14">
-                <StackPanel>
-                    <TextBlock Text="RENDER ENGINE" FontSize="10.5" FontWeight="Bold" Opacity="0.55" />
-                    <TextBlock Text="{Binding RenderFpsLabel}" FontSize="18" FontWeight="SemiBold" Foreground="#60A5FA" Margin="0,4,0,2" />
-                    <TextBlock Text="Vsync CompositionTarget.Rendering (detaches when idle)" FontSize="11" Opacity="0.65" TextWrapping="Wrap" />
-                </StackPanel>
+        <UniformGrid Columns="3" Margin="0,0,0,18">
+            <ui:Card Margin="0,0,8,0" Padding="15,13">
+                <DockPanel>
+                    <Border Width="32" Height="32" CornerRadius="10" Background="#203B82F6" Margin="0,0,11,0">
+                        <ui:SymbolIcon Symbol="Flash24" FontSize="17" Foreground="#60A5FA" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="RENDER RATE" FontSize="9" FontWeight="Bold" Opacity="0.55" />
+                        <TextBlock Text="{Binding RenderFpsLabel}" FontSize="17" FontWeight="SemiBold" Foreground="#60A5FA" />
+                    </StackPanel>
+                </DockPanel>
             </ui:Card>
-
-            <ui:Card Margin="5,0,5,0" Padding="16,14">
-                <StackPanel>
-                    <TextBlock Text="WORKING SET RAM" FontSize="10.5" FontWeight="Bold" Opacity="0.55" />
-                    <TextBlock Text="{Binding MemoryUsageLabel}" FontSize="18" FontWeight="SemiBold" Foreground="#34D399" Margin="0,4,0,2" />
-                    <TextBlock Text="Downscaled cached icons &amp; leak-free Win32 handles" FontSize="11" Opacity="0.65" TextWrapping="Wrap" />
-                </StackPanel>
+            <ui:Card Margin="4,0" Padding="15,13">
+                <DockPanel>
+                    <Border Width="32" Height="32" CornerRadius="10" Background="#2034D399" Margin="0,0,11,0">
+                        <ui:SymbolIcon Symbol="Memory16" FontSize="17" Foreground="#34D399" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="WORKING SET" FontSize="9" FontWeight="Bold" Opacity="0.55" />
+                        <TextBlock Text="{Binding MemoryUsageLabel}" FontSize="17" FontWeight="SemiBold" Foreground="#34D399" />
+                    </StackPanel>
+                </DockPanel>
             </ui:Card>
-
-            <ui:Card Margin="10,0,0,0" Padding="16,14">
-                <StackPanel>
-                    <TextBlock Text="DISPLAY SCALING" FontSize="10.5" FontWeight="Bold" Opacity="0.55" />
-                    <TextBlock Text="{Binding DisplayDpiLabel}" FontSize="18" FontWeight="SemiBold" Foreground="#A78BFA" Margin="0,4,0,2" />
-                    <TextBlock Text="PerMonitorV2 DPI aware coordinates &amp; blur" FontSize="11" Opacity="0.65" TextWrapping="Wrap" />
-                </StackPanel>
+            <ui:Card Margin="8,0,0,0" Padding="15,13">
+                <DockPanel>
+                    <Border Width="32" Height="32" CornerRadius="10" Background="#208B5CF6" Margin="0,0,11,0">
+                        <ui:SymbolIcon Symbol="Settings24" FontSize="17" Foreground="#A78BFA" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="DISPLAY SCALE" FontSize="9" FontWeight="Bold" Opacity="0.55" />
+                        <TextBlock Text="{Binding DisplayDpiLabel}" FontSize="17" FontWeight="SemiBold" Foreground="#A78BFA" />
+                    </StackPanel>
+                </DockPanel>
             </ui:Card>
         </UniformGrid>
 
-        <!-- Quick Genie Tuning Strip -->
         <ui:CardControl Icon="{ui:SymbolIcon Flash24}" Margin="0,0,0,10">
             <ui:CardControl.Header>
                 <StackPanel>
-                    <TextBlock Text="Magic Lamp Animation Speed" FontSize="14" FontWeight="Medium" />
-                    <TextBlock Text="Adjust duration and click Test Magic Lamp above to preview live" FontSize="12" Opacity="0.68" />
+                    <TextBlock Text="Magic Lamp timing" FontSize="13.5" FontWeight="Medium" />
+                    <TextBlock Text="Set the pace, then preview the minimize animation." FontSize="11.5" Opacity="0.68" />
                 </StackPanel>
             </ui:CardControl.Header>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">

@@ -6,7 +6,8 @@ namespace GlassDock.Views.Controls;
 
 /// <summary>
 /// Ultra-lightweight GPU-drawn frosted glass pill renderer.
-/// Updates width/left/radius via InvalidateVisual() directly without triggering WPF Measure/Arrange layout passes.
+/// Updates width/left/radius via InvalidateVisual() directly without triggering WPF Measure/Arrange layout passes,
+/// and provides exact pill-scoped hit-testing so every pixel outside the pill remains 100% OS click-through.
 /// </summary>
 public sealed class GlassPillVisual : FrameworkElement
 {
@@ -14,9 +15,12 @@ public sealed class GlassPillVisual : FrameworkElement
     private double _pillTop;
     private double _pillWidth;
     private double _pillHeight;
-    private double _cornerRadius = 22.0;
+    private double _cornerRadius = 34.0;
+    private double _hoverHeadroom;
     private bool _isDragOver;
     private GlassPalette? _palette;
+    private Pen? _borderPen;
+    private Pen? _glowPen;
 
     private static readonly Brush DragFillBrush = CreateFrozenBrush(Color.FromArgb(46, 96, 165, 250));
     private static readonly Pen DragPen = CreateFrozenPen(Color.FromArgb(200, 96, 165, 250), 2.0);
@@ -27,7 +31,26 @@ public sealed class GlassPillVisual : FrameworkElement
     public void UpdatePalette(GlassPalette palette)
     {
         _palette = palette;
+
+        _borderPen = new Pen(palette.BorderBrush, 1.0);
+        _borderPen.Freeze();
+
+        if (palette.GlowBorderBrush is SolidColorBrush scb && scb.Color.A > 2)
+        {
+            _glowPen = new Pen(palette.GlowBorderBrush, 1.25);
+            _glowPen.Freeze();
+        }
+        else
+        {
+            _glowPen = null;
+        }
+
         InvalidateVisual();
+    }
+
+    public void SetHoverHeadroom(double extraTopDip)
+    {
+        _hoverHeadroom = Math.Max(0.0, extraTopDip);
     }
 
     public void SetDragOver(bool dragOver)
@@ -56,6 +79,24 @@ public sealed class GlassPillVisual : FrameworkElement
         InvalidateVisual();
     }
 
+    protected override HitTestResult? HitTestCore(PointHitTestParameters hitTestParameters)
+    {
+        if (_pillWidth <= 4 || _pillHeight <= 4)
+            return null;
+
+        Point pt = hitTestParameters.HitPoint;
+        double top = Math.Max(0.0, _pillTop - _hoverHeadroom);
+        double bottom = _pillTop + _pillHeight + (_hoverHeadroom > 0.0 ? 12.0 : 0.0);
+
+        if (pt.X >= _pillLeft && pt.X <= _pillLeft + _pillWidth &&
+            pt.Y >= top && pt.Y <= bottom)
+        {
+            return new PointHitTestResult(this, pt);
+        }
+
+        return null;
+    }
+
     protected override void OnRender(DrawingContext dc)
     {
         if (_palette == null || _pillWidth <= 4 || _pillHeight <= 4)
@@ -65,22 +106,20 @@ public sealed class GlassPillVisual : FrameworkElement
         var rect = new Rect(_pillLeft, _pillTop, _pillWidth, _pillHeight);
 
         // 1. Main frosted glass surface + crisp 1px top-highlight border
-        var borderPen = new Pen(_palette.BorderBrush, 1.0);
-        dc.DrawRoundedRectangle(_palette.SurfaceBrush, borderPen, rect, r, r);
+        dc.DrawRoundedRectangle(_palette.SurfaceBrush, _borderPen, rect, r, r);
 
         // 2. Subtle top-half specular sheen clipped inside pill
         var clipGeom = new RectangleGeometry(rect, r, r);
         dc.PushClip(clipGeom);
-        var sheenRect = new Rect(_pillLeft, _pillTop, _pillWidth, _pillHeight * 0.48);
+        var sheenRect = new Rect(_pillLeft, _pillTop, _pillWidth, _pillHeight * 0.46);
         dc.DrawRectangle(_palette.TopSheenBrush, null, sheenRect);
         dc.Pop();
 
         // 3. Soft accent outer rim glow
-        if (_palette.GlowBorderBrush is SolidColorBrush scb && scb.Color.A > 2)
+        if (_glowPen != null)
         {
             var glowRect = new Rect(_pillLeft - 0.5, _pillTop - 0.5, _pillWidth + 1.0, _pillHeight + 1.0);
-            var glowPen = new Pen(_palette.GlowBorderBrush, 1.25);
-            dc.DrawRoundedRectangle(null, glowPen, glowRect, r + 0.5, r + 0.5);
+            dc.DrawRoundedRectangle(null, _glowPen, glowRect, r + 0.5, r + 0.5);
         }
 
         // 4. Drag-drop highlight overlay

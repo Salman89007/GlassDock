@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Media;
 
 namespace GlassDock.Native;
 
@@ -22,6 +21,8 @@ public static class WindowBlurHelper
             exStyle |= Win32Native.WS_EX_TRANSPARENT | Win32Native.WS_EX_LAYERED;
 
         Win32Native.SetWindowLongPtr(hwnd, Win32Native.GWL_EXSTYLE, new IntPtr(exStyle));
+        SuppressDwmWindowFrameBorder(hwnd);
+        DisableLegacyBlurBehind(hwnd);
     }
 
     public static void SetClickThrough(Window window, bool clickThrough)
@@ -39,110 +40,81 @@ public static class WindowBlurHelper
     }
 
     /// <summary>
-    /// Applies Windows 11 Acrylic/Mica backdrop and rounded corners to standard non-layered windows (e.g., SettingsWindow),
-    /// with SetWindowCompositionAttribute fallback for Windows 10.
+    /// Ensures Windows 11 DWM never paints a 1px grey window border, shadow frame, or backdrop box
+    /// around full-width/transparent layered overlay windows (Dock, Dynamic Island, Magic Lamp).
     /// </summary>
-    public static void ApplyModernBackdrop(Window window, bool darkTheme, bool useAcrylic = true)
+    public static void SuppressDwmWindowFrameBorder(IntPtr hwnd)
     {
-        var hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd == IntPtr.Zero) return;
 
         try
         {
-            int darkMode = darkTheme ? 1 : 0;
-            Win32Native.DwmSetWindowAttribute(hwnd, Win32Native.DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkMode, sizeof(int));
+            int ncrp = Win32Native.DWMNCRP_DISABLED;
+            Win32Native.DwmSetWindowAttribute(hwnd, Win32Native.DWMWA_NCRENDERING_POLICY, ref ncrp, sizeof(int));
 
-            int cornerPref = Win32Native.DWMWCP_ROUND;
+            int cornerPref = Win32Native.DWMWCP_DONOTROUND;
             Win32Native.DwmSetWindowAttribute(hwnd, Win32Native.DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(int));
 
-            int backdropType = useAcrylic ? Win32Native.DWMSBT_TRANSIENTWINDOW : Win32Native.DWMSBT_MAINWINDOW;
-            int hr = Win32Native.DwmSetWindowAttribute(hwnd, Win32Native.DWMWA_SYSTEMBACKDROP_TYPE, ref backdropType, sizeof(int));
+            uint borderNone = Win32Native.DWMWA_COLOR_NONE;
+            Win32Native.DwmSetWindowAttribute(hwnd, Win32Native.DWMWA_BORDER_COLOR, ref borderNone, sizeof(uint));
 
-            if (hr != 0)
-            {
-                // Fallback for Windows 10 using SetWindowCompositionAttribute
-                uint tintColor = darkTheme ? 0xB8181A22u : 0xC8F0F4FAu; // AABBGGRR
-                ApplyAcrylicComposition(hwnd, tintColor);
-            }
+            int backdropNone = Win32Native.DWMSBT_NONE;
+            Win32Native.DwmSetWindowAttribute(hwnd, Win32Native.DWMWA_SYSTEMBACKDROP_TYPE, ref backdropNone, sizeof(int));
         }
         catch
         {
-            // Graceful degradation if DWM backdrop is unsupported
+            // Older Windows 10 builds ignore unsupported DWM attributes gracefully
         }
     }
 
     /// <summary>
-    /// Applies Windows Acrylic blur via undocumented SetWindowCompositionAttribute (Win10/11).
+    /// Explicitly disables legacy Win7 DwmEnableBlurBehindWindow on layered WPF overlays,
+    /// preventing Windows 10/11 DWM from painting flat greyish bar/rectangle fallback regions.
     /// </summary>
-    public static void ApplyAcrylicComposition(IntPtr hwnd, uint abgrTintColor)
+    public static void DisableLegacyBlurBehind(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero) return;
-
-        var accent = new Win32Native.AccentPolicy
-        {
-            AccentState = Win32Native.AccentState.ACCENT_ENABLE_ACRYLICBLURBEHIND,
-            AccentFlags = 2,
-            GradientColor = abgrTintColor,
-            AnimationId = 0
-        };
-
-        int size = Marshal.SizeOf(accent);
-        IntPtr accentPtr = Marshal.AllocHGlobal(size);
-        try
-        {
-            Marshal.StructureToPtr(accent, accentPtr, false);
-            var data = new Win32Native.WindowCompositionAttributeData
-            {
-                Attribute = 19, // WCA_ACCENT_POLICY
-                SizeOfData = size,
-                Data = accentPtr
-            };
-            Win32Native.SetWindowCompositionAttribute(hwnd, ref data);
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(accentPtr);
-        }
-    }
-
-    /// <summary>
-    /// Applies DWM blur restricted to a rounded rectangle region inside a transparent WPF window
-    /// (prevents rectangular blur artifacts behind overflow areas such as magnified dock icons).
-    /// Properly frees the GDI HRGN immediately after DWM copies it.
-    /// </summary>
-    public static void ApplyRoundedBlurRegion(Window window, Rect dipRect, double cornerRadiusDip)
-    {
-        var hwnd = new WindowInteropHelper(window).Handle;
-        if (hwnd == IntPtr.Zero || dipRect.Width <= 1 || dipRect.Height <= 1) return;
-
-        var source = PresentationSource.FromVisual(window);
-        if (source?.CompositionTarget == null) return;
-
-        Matrix toDevice = source.CompositionTarget.TransformToDevice;
-        int left = (int)Math.Round(dipRect.Left * toDevice.M11);
-        int top = (int)Math.Round(dipRect.Top * toDevice.M22);
-        int right = (int)Math.Round(dipRect.Right * toDevice.M11);
-        int bottom = (int)Math.Round(dipRect.Bottom * toDevice.M22);
-        int ellipse = (int)Math.Round(cornerRadiusDip * 2.0 * toDevice.M11);
-
-        IntPtr hrgn = Win32Native.CreateRoundRectRgn(left, top, right, bottom, ellipse, ellipse);
-        if (hrgn == IntPtr.Zero) return;
 
         try
         {
             var bb = new Win32Native.DWM_BLURBEHIND
             {
-                dwFlags = Win32Native.DWM_BB_ENABLE | Win32Native.DWM_BB_BLURREGION,
-                fEnable = true,
-                hRgnBlur = hrgn,
+                dwFlags = Win32Native.DWM_BB_ENABLE,
+                fEnable = false,
+                hRgnBlur = IntPtr.Zero,
                 fTransitionOnMaximized = false
             };
             Win32Native.DwmEnableBlurBehindWindow(hwnd, ref bb);
         }
-        finally
+        catch
         {
-            Win32Native.DeleteObject(hrgn);
+            // Ignore if DWM composition is unavailable
         }
+    }
+
+    public static Rect GetPrimaryMonitorBoundsPixels()
+    {
+        try
+        {
+            IntPtr hMon = Win32Native.MonitorFromPoint(new Win32Native.POINT { X = 0, Y = 0 }, Win32Native.MONITOR_DEFAULTTOPRIMARY);
+            if (hMon != IntPtr.Zero)
+            {
+                var info = new Win32Native.MONITORINFO
+                {
+                    cbSize = (uint)Marshal.SizeOf<Win32Native.MONITORINFO>()
+                };
+                if (Win32Native.GetMonitorInfo(hMon, ref info) && info.rcMonitor.Width > 0 && info.rcMonitor.Height > 0)
+                {
+                    return new Rect(info.rcMonitor.Left, info.rcMonitor.Top, info.rcMonitor.Width, info.rcMonitor.Height);
+                }
+            }
+        }
+        catch
+        {
+            // Fallback below
+        }
+
+        return new Rect(0, 0, SystemParameters.PrimaryScreenWidth, SystemParameters.PrimaryScreenHeight);
     }
 
     public static void EnsureTopmostNoActivate(Window window)

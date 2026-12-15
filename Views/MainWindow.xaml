@@ -3,10 +3,10 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="GlassDock"
-                 Width="1020"
-                 Height="690"
-                 MinWidth="840"
-                 MinHeight="580"
+                 Width="1180"
+                 Height="780"
+                 MinWidth="960"
+                 MinHeight="680"
                  WindowStartupLocation="CenterScreen"
                  WindowBackdropType="Mica"
                  WindowCornerPreference="Round"
@@ -35,10 +35,10 @@
                         Background="#283B82F6"
                         BorderBrush="#5560A5FA"
                         BorderThickness="1">
-                    <TextBlock Text="v2.0.0"
+                    <TextBlock Text="v2.1.0"
                                FontSize="10.5"
                                FontWeight="SemiBold"
-                               Foreground="#93C5FD" />
+                               Foreground="#3B82F6" />
                 </Border>
             </ui:TitleBar.Header>
         </ui:TitleBar>
@@ -46,49 +46,67 @@
         <!-- Main Workspace: Left Sidebar + Page Host -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="228" />
+                <ColumnDefinition Width="244" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
             <!-- Left Fluent Navigation Sidebar -->
             <Border Grid.Column="0"
-                    Padding="12,10,12,14"
-                    BorderBrush="#1AFFFFFF"
+                    Padding="14,14,14,16"
+                    BorderBrush="{DynamicResource ControlElevationBorderBrush}"
                     BorderThickness="0,1,1,0"
-                    Background="#14000000">
+                    Background="{DynamicResource LayerFillColorDefaultBrush}">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Bottom" Margin="4,8,4,0">
                         <Border Padding="12,10"
                                 CornerRadius="10"
-                                Background="#14FFFFFF"
-                                BorderBrush="#1FFFFFFF"
+                                Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                BorderBrush="{DynamicResource ControlElevationBorderBrush}"
                                 BorderThickness="1">
                             <StackPanel>
+                                <DockPanel Margin="0,0,0,10">
+                                    <TextBlock Text="LIVE" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <Ellipse Width="7" Height="7" Fill="#34D399" HorizontalAlignment="Right" />
+                                </DockPanel>
                                 <DockPanel Margin="0,0,0,4">
-                                    <TextBlock Text="Render Loop" FontSize="11" Foreground="#94A3B8" />
+                                    <TextBlock Text="Render Loop" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                     <TextBlock Text="{Binding RenderFpsLabel}"
                                                HorizontalAlignment="Right"
                                                FontSize="11"
                                                FontWeight="SemiBold"
-                                               Foreground="#60A5FA" />
+                                               Foreground="#3B82F6" />
                                 </DockPanel>
                                 <DockPanel>
-                                    <TextBlock Text="Memory" FontSize="11" Foreground="#94A3B8" />
+                                    <TextBlock Text="Memory" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                     <TextBlock Text="{Binding MemoryUsageLabel}"
                                                HorizontalAlignment="Right"
                                                FontSize="11"
                                                FontWeight="SemiBold"
-                                               Foreground="#CBD5E1" />
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                 </DockPanel>
                             </StackPanel>
                         </Border>
                     </StackPanel>
 
                     <StackPanel>
+                        <Border Margin="3,0,3,22" Padding="11,12" CornerRadius="12"
+                                Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                BorderBrush="{DynamicResource ControlElevationBorderBrush}"
+                                BorderThickness="1">
+                            <DockPanel>
+                                <Border Width="36" Height="36" CornerRadius="10" Background="#283B82F6" Margin="0,0,10,0">
+                                    <ui:SymbolIcon Symbol="DockRow24" FontSize="19" Foreground="#3B82F6" />
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="GLASSDOCK" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock Text="Desktop Studio" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
                         <TextBlock Text="STUDIO"
                                    FontSize="10.5"
                                    FontWeight="Bold"
-                                   Foreground="#64748B"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                    Margin="12,4,0,8" />
 
                         <ListBox x:Name="NavList"
@@ -101,7 +119,7 @@
                                     <Setter Property="Margin" Value="0,2" />
                                     <Setter Property="Padding" Value="12,10" />
                                     <Setter Property="Cursor" Value="Hand" />
-                                    <Setter Property="Foreground" Value="#CBD5E1" />
+                                    <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
                                     <Setter Property="Template">
                                         <Setter.Value>
                                             <ControlTemplate TargetType="ListBoxItem">
@@ -116,19 +134,20 @@
                                                                 CornerRadius="2"
                                                                 HorizontalAlignment="Left"
                                                                 Margin="-8,0,0,0"
-                                                                Background="#60A5FA"
+                                                                Background="#3B82F6"
                                                                 Visibility="Collapsed" />
                                                         <ContentPresenter VerticalAlignment="Center" />
                                                     </Grid>
                                                 </Border>
                                                 <ControlTemplate.Triggers>
                                                     <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="NavPill" Property="Background" Value="#16FFFFFF" />
+                                                        <Setter TargetName="NavPill" Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
                                                     </Trigger>
                                                     <Trigger Property="IsSelected" Value="True">
-                                                        <Setter TargetName="NavPill" Property="Background" Value="#24FFFFFF" />
+                                                        <Setter TargetName="NavPill" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
                                                         <Setter TargetName="ActiveIndicator" Property="Visibility" Value="Visible" />
-                                                        <Setter Property="Foreground" Value="#FFFFFFFF" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
                                                     </Trigger>
                                                 </ControlTemplate.Triggers>
                                             </ControlTemplate>
@@ -173,11 +192,15 @@
             </Border>
 
             <!-- Active Studio Page Host -->
-            <Border Grid.Column="1" BorderBrush="#1AFFFFFF" BorderThickness="0,1,0,0">
+            <Border Grid.Column="1" BorderBrush="{DynamicResource ControlElevationBorderBrush}" BorderThickness="0,1,0,0">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
-                              Padding="28,22,28,28">
-                    <ContentPresenter x:Name="PageHost" />
+                              Padding="34,28,34,36">
+                    <ContentPresenter x:Name="PageHost" Opacity="1">
+                        <ContentPresenter.RenderTransform>
+                            <TranslateTransform Y="0" />
+                        </ContentPresenter.RenderTransform>
+                    </ContentPresenter>
                 </ScrollViewer>
             </Border>
         </Grid>

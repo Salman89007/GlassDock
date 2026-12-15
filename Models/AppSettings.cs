@@ -11,6 +11,7 @@ public sealed class AppSettings
     public string DockPosition { get; set; } = "BottomCenter"; // BottomCenter, BottomLeft, BottomRight
     public bool DockAutoHide { get; set; } = false;
     public int DockAutoHideDelayMs { get; set; } = 320;
+    public bool HideWindowsTaskbar { get; set; } = true;
 
     // Magic Lamp (Genie)
     public bool MagicLampEnabled { get; set; } = true;
@@ -22,13 +23,14 @@ public sealed class AppSettings
     public bool IslandMediaEnabled { get; set; } = true;
     public bool IslandVolumeHudEnabled { get; set; } = true;
     public bool IslandBatteryAlertsEnabled { get; set; } = true;
+    public bool IslandShowWhenIdle { get; set; } = false;
     public int IslandHoverExpandDelayMs { get; set; } = 180;
     public double IslandPillScale { get; set; } = 1.0; // 0.85 .. 1.25
 
     // Appearance
     public string GlassTheme { get; set; } = "Dark"; // Dark, Light, Auto
     public double GlassOpacity { get; set; } = 0.74;
-    public double DockCornerRadius { get; set; } = 22.0;
+    public double DockCornerRadius { get; set; } = 34.0;
     public string AccentTintHex { get; set; } = "#60A5FA";
     public double BorderGlowIntensity { get; set; } = 0.55; // 0.0 .. 1.0
 
@@ -51,6 +53,7 @@ public sealed class AppSettings
             DockPosition = DockPosition,
             DockAutoHide = DockAutoHide,
             DockAutoHideDelayMs = DockAutoHideDelayMs,
+            HideWindowsTaskbar = HideWindowsTaskbar,
             MagicLampEnabled = MagicLampEnabled,
             MagicLampDurationMs = MagicLampDurationMs,
             MagicLampCurveTension = MagicLampCurveTension,
@@ -58,6 +61,7 @@ public sealed class AppSettings
             IslandMediaEnabled = IslandMediaEnabled,
             IslandVolumeHudEnabled = IslandVolumeHudEnabled,
             IslandBatteryAlertsEnabled = IslandBatteryAlertsEnabled,
+            IslandShowWhenIdle = IslandShowWhenIdle,
             IslandHoverExpandDelayMs = IslandHoverExpandDelayMs,
             IslandPillScale = IslandPillScale,
             GlassTheme = GlassTheme,

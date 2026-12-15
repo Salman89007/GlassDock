@@ -80,6 +80,16 @@
                                        Padding="12,8"
                                        Tag="{Binding Hex}"
                                        Click="OnAccentSwatchClick">
+                                <ui:Button.Style>
+                                    <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                <Setter Property="BorderBrush" Value="{Binding SwatchBrush}" />
+                                                <Setter Property="BorderThickness" Value="2" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ui:Button.Style>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <Ellipse Width="16" Height="16" Fill="{Binding SwatchBrush}" Margin="0,0,8,0"
                                              Stroke="#66FFFFFF" StrokeThickness="1" />

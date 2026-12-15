@@ -40,6 +40,9 @@ public partial class DockWindow : Window
     private double _lastFrameSeconds;
     private DateTime _autoHideTriggerTime = DateTime.MinValue;
 
+    public event Action? OpenStudioRequested;
+    public event Action? ExitAppRequested;
+
     public DockWindow(SettingsService settings, DockAppService dockApps)
     {
         InitializeComponent();
@@ -78,7 +81,7 @@ public partial class DockWindow : Window
         try
         {
             Rect pillDip = PillVisual.CurrentPillRect;
-            if (pillDip.Width > 16)
+            if (IsVisible && pillDip.Width > 16)
             {
                 double cx = pillDip.Left + pillDip.Width * 0.5;
                 double cy = pillDip.Top + pillDip.Height * 0.5;
@@ -92,18 +95,19 @@ public partial class DockWindow : Window
             // Fallback below
         }
 
-        var source = PresentationSource.FromVisual(this);
-        Matrix toDevice = source?.CompositionTarget?.TransformToDevice ?? Matrix.Identity;
-        Point centerPx = toDevice.Transform(new Point(
-            SystemParameters.PrimaryScreenWidth * 0.5,
-            SystemParameters.WorkArea.Bottom - 36));
-        return new Rect(centerPx.X - 28, centerPx.Y - 28, 56, 56);
+        Rect monPx = WindowBlurHelper.GetPrimaryMonitorBoundsPixels();
+        return new Rect(
+            monPx.Left + monPx.Width * 0.5 - 28,
+            monPx.Bottom - 56,
+            56,
+            56);
     }
 
     public void PositionStageOnPrimaryMonitor()
     {
         double screenW = SystemParameters.PrimaryScreenWidth;
-        double bottomAnchor = _settings.Current.DockAutoHide
+        bool taskbarTucked = _settings.Current.HideWindowsTaskbar || _settings.Current.DockAutoHide;
+        double bottomAnchor = taskbarTucked
             ? SystemParameters.PrimaryScreenHeight
             : SystemParameters.WorkArea.Bottom;
 
@@ -172,7 +176,6 @@ public partial class DockWindow : Window
         _dockApps.ApplyItemBaseMetrics(s.DockIconSize, s.DockIconSpacing);
         PillVisual.UpdatePalette(_viewModel.Palette);
 
-        // Apply custom horizontal spacing on the ItemsControl container margin cleanly when settings change
         if (IsLoaded)
         {
             UpdateLayout();
@@ -198,21 +201,10 @@ public partial class DockWindow : Window
             _currentPillWidth = pillWidth;
             _pillInitialized = true;
             PillVisual.UpdateGeometry(_currentPillLeft, pillTop, _currentPillWidth, pillH, s.DockCornerRadius);
-            ApplyBlurRegion();
         }
         else
         {
             AttachRenderLoop();
-        }
-    }
-
-    private void ApplyBlurRegion()
-    {
-        if (!IsLoaded || Visibility != Visibility.Visible) return;
-        Rect r = PillVisual.CurrentPillRect;
-        if (r.Width > 8 && r.Height > 8)
-        {
-            WindowBlurHelper.ApplyRoundedBlurRegion(this, r, PillVisual.CurrentCornerRadius);
         }
     }
 
@@ -222,6 +214,7 @@ public partial class DockWindow : Window
     {
         _isPointerInside = true;
         _mousePosInRoot = e.GetPosition(RootStage);
+        UpdateHoverHeadroom(true);
         AttachRenderLoop();
     }
 
@@ -229,6 +222,7 @@ public partial class DockWindow : Window
     {
         _isPointerInside = true;
         _mousePosInRoot = e.GetPosition(RootStage);
+        UpdateHoverHeadroom(true);
         AttachRenderLoop();
     }
 
@@ -236,7 +230,21 @@ public partial class DockWindow : Window
     {
         _isPointerInside = false;
         _tooltipTargetOpacity = 0.0;
+        UpdateHoverHeadroom(false);
         AttachRenderLoop();
+    }
+
+    private void UpdateHoverHeadroom(bool hovered)
+    {
+        if (!hovered)
+        {
+            PillVisual.SetHoverHeadroom(0.0);
+            return;
+        }
+
+        var s = _settings.Current;
+        double extraTop = s.DockIconSize * Math.Max(0.0, s.DockMagnificationScale - 1.0) + s.DockIconSize * 0.24;
+        PillVisual.SetHoverHeadroom(extraTop);
     }
 
     private void AttachRenderLoop()
@@ -286,7 +294,7 @@ public partial class DockWindow : Window
         double[] extraWidths = new double[count];
 
         DockItem? hoveredItem = null;
-        double closestDist = double.MaxValue;
+        double closestVisualDist = double.MaxValue;
         double hoveredCenterX = 0;
         double hoveredTopY = 0;
 
@@ -310,16 +318,23 @@ public partial class DockWindow : Window
             double targetScale = 1.0;
             double targetLift = 0.0;
 
-            if (_isPointerInside && !_isContextMenuOpen && maxScale > 1.01)
+            if (_isPointerInside && !_isContextMenuOpen)
             {
-                double dist = Math.Abs(_mousePosInRoot.X - slotCenters[i]);
-                double bell = SpringPhysics.DockBellCurve(dist, radius);
-                targetScale = 1.0 + (maxScale - 1.0) * bell;
-                targetLift = bell * (baseSize * 0.20);
-
-                if (dist < Math.Max(baseSize * 0.68, (baseSize + spacing) * 0.6) && dist < closestDist)
+                if (maxScale > 1.01)
                 {
-                    closestDist = dist;
+                    double dist = Math.Abs(_mousePosInRoot.X - slotCenters[i]);
+                    double bell = SpringPhysics.DockBellCurve(dist, radius);
+                    targetScale = 1.0 + (maxScale - 1.0) * bell;
+                    targetLift = bell * (baseSize * 0.20);
+                }
+
+                // Match tooltip against the icon's actual shifted visual center on screen
+                double visualCenter = slotCenters[i] + item.RenderOffsetX;
+                double visualDist = Math.Abs(_mousePosInRoot.X - visualCenter);
+                double hitHalfWidth = Math.Max(baseSize * item.RenderScale * 0.56, (baseSize + spacing) * 0.55);
+                if (visualDist <= hitHalfWidth && visualDist < closestVisualDist)
+                {
+                    closestVisualDist = visualDist;
                     hoveredItem = item;
                 }
             }
@@ -330,7 +345,6 @@ public partial class DockWindow : Window
         }
 
         // 3. Compute smooth horizontal neighbor-push offsets strictly via TranslateTransform.X
-        // Keeps the cursor anchor balanced while spreading neighbors gracefully left and right
         double totalExtra = 0.0;
         for (int i = 0; i < count; i++)
             totalExtra += extraWidths[i];
@@ -343,7 +357,6 @@ public partial class DockWindow : Window
             item.TargetOffsetX = (runningExtra + halfCurrent) - (totalExtra * 0.5);
             runningExtra += extraWidths[i];
 
-            // Exponential spring interpolation (ultra-crisp ~22 rad/s tracking)
             double scale = item.RenderScale;
             double offX = item.RenderOffsetX;
             double lift = item.CurrentLift;
@@ -413,13 +426,15 @@ public partial class DockWindow : Window
                 TooltipPill.UpdateLayout();
             }
 
-            _tooltipTargetX = hoveredCenterX - TooltipPill.ActualWidth * 0.5;
+            _tooltipTargetX = Math.Clamp(
+                hoveredCenterX - TooltipPill.ActualWidth * 0.5,
+                8.0,
+                Math.Max(8.0, ActualWidth - TooltipPill.ActualWidth - 8.0));
             _tooltipTargetY = Math.Max(6.0, hoveredTopY - TooltipPill.ActualHeight - 12.0);
             _tooltipTargetOpacity = 1.0;
 
             if (_tooltipOpacity < 0.02)
             {
-                // Snap position immediately on first appearance so it doesn't fly across the screen
                 _tooltipX = _tooltipTargetX;
                 _tooltipY = _tooltipTargetY;
             }
@@ -444,13 +459,12 @@ public partial class DockWindow : Window
         if (!_isPointerInside && !anyMoving)
         {
             DetachRenderLoop();
-            ApplyBlurRegion();
         }
     }
 
     #endregion
 
-    #region Click, Launch Bounce & Context Menu
+    #region Click, Launch Bounce & Context Menus
 
     private async void OnDockItemClick(object sender, MouseButtonEventArgs e)
     {
@@ -460,7 +474,7 @@ public partial class DockWindow : Window
         e.Handled = true;
         _tooltipTargetOpacity = 0.0;
 
-        Rect iconScreenPixels = GetIconVisualScreenPixels(fe, item);
+        Rect iconScreenPixels = GetIconVisualScreenPixels(fe);
 
         if (!item.IsRunning)
         {
@@ -479,20 +493,56 @@ public partial class DockWindow : Window
         e.Handled = true;
         _tooltipTargetOpacity = 0.0;
 
+        var menuStyle = (Style)FindResource("GlassContextMenuStyle");
+        var itemStyle = (Style)FindResource("GlassMenuItemStyle");
+
         var menu = new ContextMenu
         {
-            Style = (Style)FindResource("GlassContextMenuStyle"),
+            Style = menuStyle,
             PlacementTarget = fe
         };
+
+        // If multiple windows are open for this app, let the user jump directly to any specific window
+        if (item.WindowHandles.Count > 1)
+        {
+            foreach (IntPtr hwnd in item.WindowHandles.ToList())
+            {
+                if (!Win32Native.IsWindow(hwnd)) continue;
+                string winTitle = WindowEnumerator.GetWindowTitle(hwnd);
+                if (string.IsNullOrWhiteSpace(winTitle)) continue;
+
+                string trimmed = winTitle.Length > 42 ? winTitle[..39] + "..." : winTitle;
+                var winMenuItem = new MenuItem
+                {
+                    Header = $"•  {trimmed}",
+                    Style = itemStyle
+                };
+                winMenuItem.Click += async (_, _) =>
+                {
+                    if (Win32Native.IsIconic(hwnd))
+                    {
+                        Rect rect = GetIconVisualScreenPixels(fe);
+                        await _dockApps.RestoreSpecificWindowAsync(hwnd, rect, item.Title, item.Icon);
+                    }
+                    else
+                    {
+                        WindowEnumerator.ActivateWindow(hwnd);
+                    }
+                };
+                menu.Items.Add(winMenuItem);
+            }
+
+            menu.Items.Add(CreateMenuDivider());
+        }
 
         var openItem = new MenuItem
         {
             Header = item.IsRunning ? (item.IsMinimized ? "Restore Window" : "Bring to Front") : "Open",
-            Style = (Style)FindResource("GlassMenuItemStyle")
+            Style = itemStyle
         };
         openItem.Click += async (_, _) =>
         {
-            Rect rect = GetIconVisualScreenPixels(fe, item);
+            Rect rect = GetIconVisualScreenPixels(fe);
             await _dockApps.HandleItemClickAsync(item, rect);
         };
         menu.Items.Add(openItem);
@@ -500,7 +550,7 @@ public partial class DockWindow : Window
         var newInstanceItem = new MenuItem
         {
             Header = "Open New Instance",
-            Style = (Style)FindResource("GlassMenuItemStyle"),
+            Style = itemStyle,
             IsEnabled = !string.IsNullOrWhiteSpace(item.ExecutablePath)
         };
         newInstanceItem.Click += (_, _) =>
@@ -514,7 +564,7 @@ public partial class DockWindow : Window
         var pinItem = new MenuItem
         {
             Header = item.IsPinned ? "Unpin from Dock" : "Pin to Dock",
-            Style = (Style)FindResource("GlassMenuItemStyle"),
+            Style = itemStyle,
             IsEnabled = !string.IsNullOrWhiteSpace(item.ExecutablePath)
         };
         pinItem.Click += (_, _) => _dockApps.TogglePin(item);
@@ -522,32 +572,130 @@ public partial class DockWindow : Window
 
         var closeItem = new MenuItem
         {
-            Header = "Close Window",
-            Style = (Style)FindResource("GlassMenuItemStyle"),
+            Header = item.WindowHandles.Count > 1 ? $"Close All Windows ({item.WindowHandles.Count})" : "Close Window",
+            Style = itemStyle,
             IsEnabled = item.IsRunning
         };
         closeItem.Click += (_, _) => _dockApps.CloseItemWindows(item);
         menu.Items.Add(closeItem);
 
+        menu.Items.Add(CreateMenuDivider());
+
+        var studioItem = new MenuItem
+        {
+            Header = "Open GlassDock Studio...",
+            Style = itemStyle
+        };
+        studioItem.Click += (_, _) => OpenStudioRequested?.Invoke();
+        menu.Items.Add(studioItem);
+
+        OpenTrackedContextMenu(menu);
+    }
+
+    private void OnDockPillRightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.Handled)
+            return;
+
+        e.Handled = true;
+        _tooltipTargetOpacity = 0.0;
+
+        var menuStyle = (Style)FindResource("GlassContextMenuStyle");
+        var itemStyle = (Style)FindResource("GlassMenuItemStyle");
+
+        var menu = new ContextMenu
+        {
+            Style = menuStyle,
+            PlacementTarget = PillVisual
+        };
+
+        var studioItem = new MenuItem
+        {
+            Header = "Open GlassDock Studio...",
+            Style = itemStyle
+        };
+        studioItem.Click += (_, _) => OpenStudioRequested?.Invoke();
+        menu.Items.Add(studioItem);
+
+        menu.Items.Add(CreateMenuDivider());
+
+        var autoHideItem = new MenuItem
+        {
+            Header = _settings.Current.DockAutoHide ? "✓  Auto-Hide Dock" : "Auto-Hide Dock",
+            Style = itemStyle
+        };
+        autoHideItem.Click += (_, _) => _settings.Update(s => s.DockAutoHide = !s.DockAutoHide);
+        menu.Items.Add(autoHideItem);
+
+        var taskbarItem = new MenuItem
+        {
+            Header = _settings.Current.HideWindowsTaskbar ? "✓  Hide Windows Taskbar" : "Hide Windows Taskbar",
+            Style = itemStyle
+        };
+        taskbarItem.Click += (_, _) => _settings.Update(s => s.HideWindowsTaskbar = !s.HideWindowsTaskbar);
+        menu.Items.Add(taskbarItem);
+
+        var islandItem = new MenuItem
+        {
+            Header = _settings.Current.IslandEnabled ? "✓  Dynamic Island" : "Dynamic Island",
+            Style = itemStyle
+        };
+        islandItem.Click += (_, _) => _settings.Update(s => s.IslandEnabled = !s.IslandEnabled);
+        menu.Items.Add(islandItem);
+
+        var reloadItem = new MenuItem
+        {
+            Header = "Reload Dock Icons",
+            Style = itemStyle
+        };
+        reloadItem.Click += (_, _) => _dockApps.Reload();
+        menu.Items.Add(reloadItem);
+
+        menu.Items.Add(CreateMenuDivider());
+
+        var exitItem = new MenuItem
+        {
+            Header = "Exit GlassDock",
+            Style = itemStyle
+        };
+        exitItem.Click += (_, _) => ExitAppRequested?.Invoke();
+        menu.Items.Add(exitItem);
+
+        OpenTrackedContextMenu(menu);
+    }
+
+    private void OpenTrackedContextMenu(ContextMenu menu)
+    {
         _isContextMenuOpen = true;
         menu.Closed += (_, _) =>
         {
             _isContextMenuOpen = false;
+            if (!RootStage.IsMouseOver)
+            {
+                _isPointerInside = false;
+                UpdateHoverHeadroom(false);
+            }
             AttachRenderLoop();
         };
         menu.IsOpen = true;
     }
 
-    private Rect GetIconVisualScreenPixels(FrameworkElement element, DockItem item)
+    private static Border CreateMenuDivider() => new()
+    {
+        Height = 1,
+        Margin = new Thickness(8, 4, 8, 4),
+        Background = new SolidColorBrush(Color.FromArgb(36, 255, 255, 255)),
+        IsHitTestVisible = false
+    };
+
+    private Rect GetIconVisualScreenPixels(FrameworkElement element)
     {
         try
         {
+            // PointToScreen already incorporates ancestor RenderTransforms (including RenderOffsetX & AutoHideTranslate)
             Point tl = element.PointToScreen(new Point(0, 0));
             Point br = element.PointToScreen(new Point(element.ActualWidth, element.ActualHeight));
-            var source = PresentationSource.FromVisual(this);
-            Matrix toDevice = source?.CompositionTarget?.TransformToDevice ?? Matrix.Identity;
-            double offsetPx = item.RenderOffsetX * toDevice.M11;
-            return new Rect(tl.X + offsetPx, tl.Y, Math.Max(20, br.X - tl.X), Math.Max(20, br.Y - tl.Y));
+            return new Rect(tl.X, tl.Y, Math.Max(20, br.X - tl.X), Math.Max(20, br.Y - tl.Y));
         }
         catch
         {

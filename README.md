@@ -1,20 +1,23 @@
-# GlassDock v2.0.0
+# GlassDock v2.1.0
 
-A lightweight, native **Windows 10/11** desktop application built with **C# and WPF (.NET 8)** combining a 60–120+ FPS macOS-style frosted-glass **Floating Dock**, an authentic two-phase GPU **Magic Lamp (Genie)** minimize/restore animation, an Apple-style **Dynamic Island**, and a full **Windows 11 Mica/Fluent Dashboard Studio** (`WPF-UI`).
+A lightweight, native **Windows 10/11** desktop application built with **C# and WPF (.NET 8)** combining a 60–120+ FPS macOS-style frosted-glass **Floating Dock**, an authentic two-phase GPU **Magic Lamp (Genie)** minimize/restore animation, an OLED **Dynamic Island**, and a full **Windows 11 Mica/Fluent Desktop Studio** (`WPF-UI`).
 
 ---
 
-## What's New in v2.0.0
+## What's New in v2.1.0
 
-- **Zero-Layout-Thrash Vsync Spring Engine (`SpringPhysics`):** Replaced `DispatcherTimer` animations and layout-mutating hover scaling with vsync-locked `CompositionTarget.Rendering` + `Stopwatch` delta-time springs that automatically detach to **0% idle CPU**.
-- **GPU-Only Dock Magnification (`RenderTransform`):** Smooth Gaussian/cosine bell curve magnification, horizontal neighbor spreading, vertical lift, and launch bounce via `ScaleTransform` + `TranslateTransform` over a custom GPU-drawn `GlassPillVisual`.
-- **Two-Phase 24×24 Magic Lamp (Genie) Warp:** Upgraded to a 24×24 GPU `Viewport3D` textured mesh (`1,152` triangles) with authentic Phase 1 cosine S-curve funnel formation (`0.5 - 0.5 * cos(π * t)`) and Phase 2 liquid slide into the exact Dock icon coordinates, plus a live **"Test Magic Lamp"** preview button.
-- **Standalone Fluent Dashboard (`WPF-UI`):** Full Windows 11 Mica/Acrylic application with left-sidebar navigation:
-  - **Home & Dashboard:** Live module toggles, RAM/FPS/DPI telemetry, and live Magic Lamp test button.
-  - **Dock Studio:** Live sliders for icon size, magnification scale & radius, spacing, glass opacity, position, auto-hide, and a visual **Pinned Apps Manager** (add/remove/reorder).
-  - **Dynamic Island:** Per-module toggles (Media SMTC, CoreAudio Volume HUD, Battery Alerts), hover delay, pill scale, and live HUD preview buttons.
-  - **Appearance:** Dark / Light / Auto (Windows Theme) frosted glass, corner radius, border glow intensity, and accent tint swatches.
-  - **System & Updates:** Launch on Startup, Start Minimized to Tray, Fullscreen auto-hide, Genie curve tuning, config folder shortcut, and GitHub links.
+- **Complete Windows Taskbar Hiding & Crash-Safe Recovery (`TaskbarAutoHideService`):**
+  - Automatically reclaims the reserved taskbar `WorkArea` (`ABM_SETSTATE` / `ABS_AUTOHIDE`) **and** hides `Shell_TrayWnd` + `Shell_SecondaryTrayWnd` (`SW_HIDE`) while the Dock is active—eliminating Windows 11's bottom grey auto-hide peek bar and preventing the native taskbar from popping up over the Dock.
+  - Crash-safe recovery marker (`taskbar-state.json`) and shutdown hooks (`OnExit`, `ProcessExit`, `SessionEnding`, unhandled exception handlers) guarantee the user's exact pre-GlassDock taskbar configuration is always restored.
+- **Zero Desktop Grey Bar / DWM Artifact Elimination:**
+  - Removed deprecated `DwmEnableBlurBehindWindow` calls on layered `AllowsTransparency` overlays and explicitly suppressed Windows 11 DWM non-client borders (`DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE`, `DWMWA_NCRENDERING_POLICY = DWMNCRP_DISABLED`), completely removing greyish rectangle/bar artifacts on Windows 10/11 desktops.
+- **Smart Auto-Tuck OLED Dynamic Island:**
+  - Deep pitch-black OLED capsule (`#040508`) now smoothly tucks into the top bezel when idle (so it never leaves a grey bar on desktop wallpaper or blocks maximized browser tabs) and glides down automatically on media playback, CoreAudio volume/mute changes, battery alerts, or touching the top-center screen edge. Optional *"Show Capsule When Idle"* toggle available in Studio.
+- **Refined Dock Physics, Hit-Testing & Context Menus:**
+  - Expanded pill-scoped hit-testing (`GlassPillVisual.HitTestCore`) tracks horizontal neighbor spreading and magnified icon headroom so outer icons never prematurely collapse on hover.
+  - Multi-window switcher in Dock icon right-click menus, direct right-click Studio/Quick-Settings menus on both the Dock pill and Dynamic Island (so Studio is always one click away even while the Windows taskbar & system tray are hidden), PerMonitorV2 DPI pixel accuracy, and `WindowsApps` alias matching (`wt.exe` ↔ `WindowsTerminal.exe`).
+- **Redesigned Fluent Desktop Studio (`WPF-UI`):**
+  - Refreshed hero showcase, live miniature desktop preview, smooth page transitions, and full high-contrast legibility across both **Dark** and **Light** Fluent themes.
 
 ---
 

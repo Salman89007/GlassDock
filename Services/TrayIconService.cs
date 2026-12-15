@@ -26,7 +26,7 @@ public sealed class TrayIconService : IDisposable
 
         _trayIcon = new TaskbarIcon
         {
-            ToolTipText = "GlassDock v2.0.0 — Click to open Dashboard",
+            ToolTipText = "GlassDock v2.1.0 — Click to open Studio",
             Icon = LoadAppIcon()
         };
 

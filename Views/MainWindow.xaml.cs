@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using GlassDock.Services;
 using GlassDock.ViewModels;
@@ -126,7 +128,7 @@ public partial class MainWindow : FluentWindow
         if (PageHost == null || NavList.SelectedItem is not ListBoxItem item)
             return;
 
-        PageHost.Content = (item.Tag as string) switch
+        UserControl nextPage = (item.Tag as string) switch
         {
             "dock" => _dockStudioPage,
             "island" => _islandStudioPage,
@@ -134,5 +136,24 @@ public partial class MainWindow : FluentWindow
             "system" => _systemPage,
             _ => _dashboardPage
         };
+
+        if (ReferenceEquals(PageHost.Content, nextPage))
+            return;
+
+        PageHost.Opacity = 0;
+        if (PageHost.RenderTransform is TranslateTransform slide)
+            slide.Y = 8;
+        PageHost.Content = nextPage;
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        PageHost.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(190))
+        {
+            EasingFunction = ease
+        });
+        if (PageHost.RenderTransform is TranslateTransform translate)
+            translate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(230))
+            {
+                EasingFunction = ease
+            });
     }
 }

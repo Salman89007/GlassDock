@@ -72,6 +72,51 @@ public static class ThemeHelper
         byte alpha = (byte)Math.Clamp((int)Math.Round(baseOpacity * 255), 55, 248);
         byte glowAlpha = (byte)Math.Clamp((int)Math.Round(s.BorderGlowIntensity * 145), 0, 175);
 
+        // The Dynamic Island is a black hardware-like capsule regardless of the
+        // dashboard's light/dark preference. Keep the glass rim and accent glow,
+        // but preserve the high contrast that makes the Island read as a notch.
+        if (isIsland)
+        {
+            byte islandAlpha = (byte)Math.Max((int)alpha, 244);
+            var islandSurface = new LinearGradientBrush(
+                Color.FromArgb(islandAlpha, 4, 5, 8),
+                Color.FromArgb((byte)Math.Min(255, islandAlpha + 8), 8, 10, 15),
+                90);
+            islandSurface.Freeze();
+
+            var islandSheen = new LinearGradientBrush(
+                Color.FromArgb(14, 255, 255, 255),
+                Color.FromArgb(0, 255, 255, 255),
+                90);
+            islandSheen.Freeze();
+
+            var islandBorder = new LinearGradientBrush(
+                Color.FromArgb(72, 255, 255, 255),
+                Color.FromArgb(18, 255, 255, 255),
+                90);
+            islandBorder.Freeze();
+
+            var islandGlow = new SolidColorBrush(Color.FromArgb(glowAlpha, accent.R, accent.G, accent.B));
+            islandGlow.Freeze();
+
+            var islandSecondary = new SolidColorBrush(Color.FromArgb(196, 203, 213, 225));
+            islandSecondary.Freeze();
+
+            var islandSeparator = new SolidColorBrush(Color.FromArgb(54, 255, 255, 255));
+            islandSeparator.Freeze();
+
+            var islandTooltip = new SolidColorBrush(Color.FromArgb(242, 12, 15, 22));
+            islandTooltip.Freeze();
+
+            var islandIndicator = new SolidColorBrush(accent);
+            islandIndicator.Freeze();
+
+            return new GlassPalette(
+                true, accent, islandSurface, islandSheen, islandBorder, islandGlow,
+                Brushes.White, islandSecondary, islandSeparator, islandIndicator,
+                islandTooltip, Brushes.White, Color.FromRgb(0, 0, 0));
+        }
+
         if (isDark)
         {
             // Subtle accent-tinted frosted obsidian gradient

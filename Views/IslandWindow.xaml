@@ -67,6 +67,54 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="IslandContextMenuStyle" TargetType="ContextMenu">
+            <Setter Property="Background" Value="#F20D1018" />
+            <Setter Property="Foreground" Value="#F1F5F9" />
+            <Setter Property="BorderBrush" Value="#3EFFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="5" />
+            <Setter Property="HasDropShadow" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="12"
+                                Padding="{TemplateBinding Padding}">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="22" ShadowDepth="6" Opacity="0.56" Color="#000000" />
+                            </Border.Effect>
+                            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="IslandMenuItemStyle" TargetType="MenuItem">
+            <Setter Property="Foreground" Value="#F1F5F9" />
+            <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Padding" Value="12,7" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="Root"
+                                Background="Transparent"
+                                CornerRadius="7"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="#2AFFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <!-- Null background keeps every pixel outside the floating pill 100% OS click-through -->
@@ -85,17 +133,21 @@
                 RenderTransformOrigin="0.5,0.0"
                 MouseEnter="OnPillMouseEnter"
                 MouseLeave="OnPillMouseLeave"
-                MouseLeftButtonUp="OnPillClick">
+                MouseLeftButtonUp="OnPillClick"
+                MouseRightButtonUp="OnPillRightClick">
             <Border.RenderTransform>
-                <ScaleTransform x:Name="PillScaleTransform" ScaleX="1.0" ScaleY="1.0" />
+                <TransformGroup>
+                    <ScaleTransform x:Name="PillScaleTransform" ScaleX="1.0" ScaleY="1.0" />
+                    <TranslateTransform x:Name="PillTranslateTransform" Y="0.0" />
+                </TransformGroup>
             </Border.RenderTransform>
             <Border.Effect>
-                <DropShadowEffect BlurRadius="28" ShadowDepth="7" Opacity="0.52" Color="#000000" />
+                <DropShadowEffect BlurRadius="26" ShadowDepth="6" Opacity="0.54" Color="#000000" />
             </Border.Effect>
 
             <Grid ClipToBounds="True">
-                <!-- Subtle top-edge glass specular sheen -->
-                <Border Height="18"
+                <!-- Delicate top-edge OLED specular sheen -->
+                <Border Height="10"
                         VerticalAlignment="Top"
                         CornerRadius="16,16,0,0"
                         Background="{Binding PillSheenBrush}"
@@ -110,17 +162,8 @@
 
                 <!-- Content host with smooth spring opacity fade -->
                 <Grid x:Name="ContentHost" Opacity="1.0">
-                    <!-- 1. IDLE STATE -->
-                    <Grid Visibility="{Binding IsIdle, Converter={StaticResource BoolToVis}}"
-                          Margin="14,0">
-                        <StackPanel Orientation="Horizontal"
-                                    HorizontalAlignment="Center"
-                                    VerticalAlignment="Center">
-                            <Ellipse Width="6.5" Height="6.5" Fill="#2AFFFFFF" Margin="0,0,11,0" />
-                            <Border Width="30" Height="4" CornerRadius="2" Background="#28FFFFFF" />
-                            <Ellipse Width="8.5" Height="8.5" Margin="11,0,0,0" Fill="#FF0D1220" Stroke="{Binding AccentBrush}" StrokeThickness="1.2" />
-                        </StackPanel>
-                    </Grid>
+                    <!-- 1. IDLE STATE: keep the black capsule quiet until it has activity to show. -->
+                    <Grid Visibility="{Binding IsIdle, Converter={StaticResource BoolToVis}}" />
 
                     <!-- 2. COMPACT ACTIVE MEDIA STATE -->
                     <Grid Visibility="{Binding IsCompactMedia, Converter={StaticResource BoolToVis}}"

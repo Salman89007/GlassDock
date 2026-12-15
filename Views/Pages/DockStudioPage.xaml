@@ -88,7 +88,17 @@
             </ComboBox>
         </ui:CardControl>
 
-        <ui:CardControl Icon="{ui:SymbolIcon EyeOff24}" Margin="0,0,0,22">
+        <ui:CardControl Icon="{ui:SymbolIcon EyeOff24}" Margin="0,0,0,10">
+            <ui:CardControl.Header>
+                <StackPanel>
+                    <TextBlock Text="Hide Windows Taskbar" FontSize="14" FontWeight="Medium" />
+                    <TextBlock Text="Completely hides the Windows taskbar and bottom peek bar while GlassDock is active, restoring it on exit" FontSize="12" Opacity="0.68" />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ui:ToggleSwitch IsChecked="{Binding HideWindowsTaskbar}" />
+        </ui:CardControl>
+
+        <ui:CardControl Icon="{ui:SymbolIcon PanelBottomContract20}" Margin="0,0,0,22">
             <ui:CardControl.Header>
                 <StackPanel>
                     <TextBlock Text="Auto-Hide Dock" FontSize="14" FontWeight="Medium" />

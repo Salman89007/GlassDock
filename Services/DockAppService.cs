@@ -149,9 +149,10 @@ public sealed class DockAppService : IDisposable
         foreach (var item in Items.Where(i => i.IsPinned))
         {
             string key = NormalizePath(item.ExecutablePath);
-            if (!string.IsNullOrEmpty(key) && grouped.TryGetValue(key, out var wins))
+            string? matchedGroupKey = FindMatchingRunningGroupKey(key, grouped, matchedKeys);
+            if (matchedGroupKey != null && grouped.TryGetValue(matchedGroupKey, out var wins))
             {
-                matchedKeys.Add(key);
+                matchedKeys.Add(matchedGroupKey);
                 UpdateItemFromWindows(item, wins);
             }
             else
@@ -292,6 +293,55 @@ public sealed class DockAppService : IDisposable
         }
 
         RefreshRunningWindows();
+    }
+
+    public async Task RestoreSpecificWindowAsync(IntPtr hwnd, Rect iconScreenPixels, string appTitle, ImageSource? appIcon)
+    {
+        if (hwnd == IntPtr.Zero || !Win32Native.IsWindow(hwnd))
+            return;
+
+        await _magicLamp.RestoreWithMagicLampAsync(hwnd, iconScreenPixels, appTitle, appIcon);
+        _lastExternalForegroundHwnd = hwnd;
+        RefreshRunningWindows();
+    }
+
+    private static string? FindMatchingRunningGroupKey(
+        string pinnedNormalizedPath,
+        Dictionary<string, List<RunningWindowInfo>> grouped,
+        HashSet<string> alreadyMatched)
+    {
+        if (string.IsNullOrEmpty(pinnedNormalizedPath))
+            return null;
+
+        if (!alreadyMatched.Contains(pinnedNormalizedPath) && grouped.ContainsKey(pinnedNormalizedPath))
+            return pinnedNormalizedPath;
+
+        // Match WindowsApps execution aliases (e.g. wt.exe -> WindowsTerminal.exe) or updated versioned paths
+        string pinnedFileName = Path.GetFileNameWithoutExtension(pinnedNormalizedPath);
+        if (string.IsNullOrEmpty(pinnedFileName))
+            return null;
+
+        string? aliasFileName = pinnedFileName.ToLowerInvariant() switch
+        {
+            "wt" => "windowsterminal",
+            "windowsterminal" => "wt",
+            _ => null
+        };
+
+        foreach (string groupKey in grouped.Keys)
+        {
+            if (alreadyMatched.Contains(groupKey) || groupKey.StartsWith("hwnd:", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            string runningFileName = Path.GetFileNameWithoutExtension(groupKey);
+            if (string.Equals(runningFileName, pinnedFileName, StringComparison.OrdinalIgnoreCase) ||
+                (aliasFileName != null && string.Equals(runningFileName, aliasFileName, StringComparison.OrdinalIgnoreCase)))
+            {
+                return groupKey;
+            }
+        }
+
+        return null;
     }
 
     public void LaunchItem(DockItem item)
