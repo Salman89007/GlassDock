@@ -10,6 +10,13 @@
         ResizeMode="NoResize"
         Width="540"
         Height="230">
+    <Window.Template>
+        <ControlTemplate TargetType="Window">
+            <AdornerDecorator>
+                <ContentPresenter />
+            </AdornerDecorator>
+        </ControlTemplate>
+    </Window.Template>
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
 

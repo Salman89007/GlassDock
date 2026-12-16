@@ -25,6 +25,8 @@ public partial class MainWindow : FluentWindow
     private readonly SystemPage _systemPage;
 
     private bool _allowRealClose;
+    private string? _lastAppliedThemeKey;
+    private string? _lastAppliedAccentHex;
 
     public MainWindow(MainViewModel viewModel, SettingsService settings)
     {
@@ -43,7 +45,8 @@ public partial class MainWindow : FluentWindow
         PageHost.Content = _dashboardPage;
 
         _settings.SettingsChanged += OnSettingsChanged;
-        ApplyFluentTheme();
+        ApplyFluentTheme(force: true);
+        Loaded += (_, _) => ApplyFluentTheme(force: true);
 
         // Background telemetry sampler ONLY while Dashboard window is visible
         _telemetryTimer = new DispatcherTimer(DispatcherPriority.Background)
@@ -103,22 +106,53 @@ public partial class MainWindow : FluentWindow
 
     private void OnSettingsChanged(Models.AppSettings s)
     {
-        Dispatcher.InvokeAsync(ApplyFluentTheme);
+        Dispatcher.InvokeAsync(() => ApplyFluentTheme(force: false));
     }
 
-    private void ApplyFluentTheme()
+    private void ApplyFluentTheme(bool force = false)
     {
         try
         {
             bool isDark = ThemeHelper.ResolveIsDarkTheme(_settings.Current.GlassTheme);
+            string themeKey = isDark ? "Dark" : "Light";
+            string accentHex = _settings.Current.AccentTintHex ?? "#60A5FA";
+
+            if (!force &&
+                string.Equals(_lastAppliedThemeKey, themeKey, StringComparison.Ordinal) &&
+                string.Equals(_lastAppliedAccentHex, accentHex, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _lastAppliedThemeKey = themeKey;
+            _lastAppliedAccentHex = accentHex;
+
             var appTheme = isDark ? ApplicationTheme.Dark : ApplicationTheme.Light;
 
-            // IMPORTANT: Pass WindowBackdropType.None globally so WPF-UI NEVER applies Mica/DWM
-            // backdrop or an opaque background to the transparent DockWindow or IslandWindow overlays.
+            // Update WPF-UI theme resources globally without applying Mica to transparent overlay windows.
             ApplicationThemeManager.Apply(appTheme, WindowBackdropType.None, updateAccent: false);
 
-            var accent = ThemeHelper.ParseAccentColor(_settings.Current.AccentTintHex);
+            var accent = ThemeHelper.ParseAccentColor(accentHex);
             ApplicationAccentColorManager.Apply(accent, appTheme);
+
+            // Re-assert pure transparent layered DWM state on every non-MainWindow overlay (Dock, Island, Magic Lamp)
+            if (Application.Current != null)
+            {
+                foreach (Window win in Application.Current.Windows)
+                {
+                    if (ReferenceEquals(win, this))
+                        continue;
+
+                    win.ClearValue(BackgroundProperty);
+                    win.Background = null;
+                    var hwnd = new System.Windows.Interop.WindowInteropHelper(win).Handle;
+                    if (hwnd != IntPtr.Zero)
+                    {
+                        GlassDock.Native.WindowBlurHelper.SuppressDwmWindowFrameBorder(hwnd);
+                        GlassDock.Native.WindowBlurHelper.DisableLegacyBlurBehind(hwnd);
+                    }
+                }
+            }
 
             // Apply Mica backdrop strictly to this FluentWindow (Dashboard Studio) only.
             if (IsLoaded)

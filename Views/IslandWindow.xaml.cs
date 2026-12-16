@@ -13,6 +13,21 @@ namespace GlassDock.Views;
 
 public partial class IslandWindow : Window
 {
+    static IslandWindow()
+    {
+        // Permanently lock Background/Border to null so WPF-UI's ApplicationThemeManager /
+        // WindowBackgroundManager can NEVER paint an opaque box behind the Dynamic Island.
+        BackgroundProperty.OverrideMetadata(
+            typeof(IslandWindow),
+            new FrameworkPropertyMetadata(null, static (_, _) => null));
+        BorderBrushProperty.OverrideMetadata(
+            typeof(IslandWindow),
+            new FrameworkPropertyMetadata(null, static (_, _) => null));
+        BorderThicknessProperty.OverrideMetadata(
+            typeof(IslandWindow),
+            new FrameworkPropertyMetadata(new Thickness(0), static (_, _) => new Thickness(0)));
+    }
+
     private readonly SettingsService _settings;
     private readonly MediaService _mediaService;
     private readonly AudioService _audioService;

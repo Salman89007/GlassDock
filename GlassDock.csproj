@@ -12,9 +12,9 @@
     <ApplicationIcon>Assets\GlassDock.ico</ApplicationIcon>
     <AssemblyName>GlassDock</AssemblyName>
     <RootNamespace>GlassDock</RootNamespace>
-    <Version>2.2.0</Version>
-    <AssemblyVersion>2.2.0.0</AssemblyVersion>
-    <FileVersion>2.2.0.0</FileVersion>
+    <Version>2.2.1</Version>
+    <AssemblyVersion>2.2.1.0</AssemblyVersion>
+    <FileVersion>2.2.1.0</FileVersion>
     <Authors>Salman89007</Authors>
     <Product>GlassDock</Product>
     <Description>Native Windows 10/11 macOS-grade Floating Dock, two-phase Magic Lamp Genie animation, Dynamic Island, and Fluent Dashboard.</Description>

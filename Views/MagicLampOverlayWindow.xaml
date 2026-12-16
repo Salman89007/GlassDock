@@ -9,6 +9,13 @@
         ShowActivated="False"
         IsHitTestVisible="False"
         ResizeMode="NoResize">
+    <Window.Template>
+        <ControlTemplate TargetType="Window">
+            <AdornerDecorator>
+                <ContentPresenter />
+            </AdornerDecorator>
+        </ControlTemplate>
+    </Window.Template>
     <Grid Background="{x:Null}" IsHitTestVisible="False">
         <Viewport3D x:Name="WarpViewport" IsHitTestVisible="False" ClipToBounds="False">
             <Viewport3D.Camera>

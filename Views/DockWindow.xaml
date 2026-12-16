@@ -15,6 +15,13 @@
         DragOver="OnDockDragOver"
         DragLeave="OnDockDragLeave"
         Drop="OnDockDrop">
+    <Window.Template>
+        <ControlTemplate TargetType="Window">
+            <AdornerDecorator>
+                <ContentPresenter />
+            </AdornerDecorator>
+        </ControlTemplate>
+    </Window.Template>
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
 

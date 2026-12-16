@@ -74,7 +74,7 @@
             <StackPanel>
                 <DockPanel Margin="0,0,0,14">
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="GlassDock v2.2.0" FontSize="15" FontWeight="SemiBold" />
+                        <TextBlock Text="GlassDock v2.2.1" FontSize="15" FontWeight="SemiBold" />
                         <TextBlock Text="https://github.com/Salman89007/GlassDock" FontSize="12" Foreground="#3B82F6" Margin="0,2,0,0" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">

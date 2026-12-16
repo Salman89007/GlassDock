@@ -10,6 +10,20 @@ namespace GlassDock.Views;
 
 public partial class MagicLampOverlayWindow : Window
 {
+    static MagicLampOverlayWindow()
+    {
+        // Permanently lock Background/Border to null so WPF-UI can never paint an opaque backdrop on the overlay.
+        BackgroundProperty.OverrideMetadata(
+            typeof(MagicLampOverlayWindow),
+            new FrameworkPropertyMetadata(null, static (_, _) => null));
+        BorderBrushProperty.OverrideMetadata(
+            typeof(MagicLampOverlayWindow),
+            new FrameworkPropertyMetadata(null, static (_, _) => null));
+        BorderThicknessProperty.OverrideMetadata(
+            typeof(MagicLampOverlayWindow),
+            new FrameworkPropertyMetadata(new Thickness(0), static (_, _) => new Thickness(0)));
+    }
+
     // High-resolution 24x24 GPU mesh (625 vertices, 1,152 triangles) for razor-smooth curved Genie edges
     private const int MeshCols = 24;
     private const int MeshRows = 24;

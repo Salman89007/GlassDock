@@ -13,6 +13,21 @@ namespace GlassDock.Views;
 
 public partial class DockWindow : Window
 {
+    static DockWindow()
+    {
+        // Permanently lock Background/Border to null so WPF-UI's ApplicationThemeManager /
+        // WindowBackgroundManager can NEVER paint an opaque #202020/#FAFAFA bar behind the Dock.
+        BackgroundProperty.OverrideMetadata(
+            typeof(DockWindow),
+            new FrameworkPropertyMetadata(null, static (_, _) => null));
+        BorderBrushProperty.OverrideMetadata(
+            typeof(DockWindow),
+            new FrameworkPropertyMetadata(null, static (_, _) => null));
+        BorderThicknessProperty.OverrideMetadata(
+            typeof(DockWindow),
+            new FrameworkPropertyMetadata(new Thickness(0), static (_, _) => new Thickness(0)));
+    }
+
     private readonly SettingsService _settings;
     private readonly DockAppService _dockApps;
     private readonly DockViewModel _viewModel;
