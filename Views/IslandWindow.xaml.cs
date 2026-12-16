@@ -82,7 +82,12 @@ public partial class IslandWindow : Window
 
         SourceInitialized += (_, _) =>
         {
-            WindowBlurHelper.HideFromAltTab(this, noActivate: true, clickThrough: false);
+            WindowBlurHelper.ConfigureLayeredOverlay(
+                this,
+                noActivate: true,
+                clickThrough: false,
+                excludeFromScreenCapture: false,
+                clientDipHitPredicate: IsPointInsideIslandPill);
         };
 
         Loaded += (_, _) =>
@@ -106,6 +111,23 @@ public partial class IslandWindow : Window
     {
         Left = (SystemParameters.PrimaryScreenWidth - Width) / 2.0;
         Top = 0;
+    }
+
+    private bool IsPointInsideIslandPill(Point localDip)
+    {
+        if (Visibility != Visibility.Visible || _pillVisibility <= 0.05)
+            return false;
+
+        double scale = Math.Clamp(_settings.Current.IslandPillScale, 0.85, 1.25);
+        double w = Math.Max(60.0, _widthSpring.Value) * scale;
+        double h = Math.Max(22.0, _heightSpring.Value) * scale;
+        double left = (Width - w) * 0.5;
+        double top = 10.0 + _tuckYSpring.Value;
+
+        return localDip.X >= left - 2.0 &&
+               localDip.X <= left + w + 2.0 &&
+               localDip.Y >= top - 2.0 &&
+               localDip.Y <= top + h + 2.0;
     }
 
     public void PreviewVolumeHud()
@@ -332,6 +354,8 @@ public partial class IslandWindow : Window
             return;
 
         TransitionTo(GetRestingMode());
+        if (!_settings.Current.IslandEnabled)
+            UpdateWindowVisibility();
     }
 
     private bool ShouldTuckWhileIdle(IslandMode mode) =>
@@ -381,10 +405,10 @@ public partial class IslandWindow : Window
         var (targetW, targetH, targetR, isExpanding) = mode switch
         {
             IslandMode.Idle => (tuck ? 96.0 : 136.0, tuck ? 24.0 : 34.0, tuck ? 12.0 : 17.0, false),
-            IslandMode.CompactMedia => (244.0, 38.0, 19.0, true),
-            IslandMode.ExpandedMedia => (372.0, 138.0, 28.0, true),
-            IslandMode.VolumeHud => (254.0, 42.0, 21.0, true),
-            IslandMode.BatteryAlert => (270.0, 46.0, 23.0, true),
+            IslandMode.CompactMedia => (252.0, 40.0, 20.0, true),
+            IslandMode.ExpandedMedia => (386.0, 148.0, 30.0, true),
+            IslandMode.VolumeHud => (262.0, 42.0, 21.0, true),
+            IslandMode.BatteryAlert => (268.0, 44.0, 22.0, true),
             _ => (136.0, 34.0, 17.0, false)
         };
 
@@ -664,7 +688,10 @@ public partial class IslandWindow : Window
         {
             if (current is System.Windows.Controls.Primitives.ButtonBase)
                 return true;
-            current = VisualTreeHelper.GetParent(current);
+
+            current = current is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
         }
         return false;
     }

@@ -45,8 +45,26 @@ public sealed class SettingsService
                 var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
                 if (loaded != null)
                 {
+                    bool migrated = false;
+                    if (loaded.SettingsSchemaVersion < 2)
+                    {
+                        // Upgrade v2.1 configs to v2.2 macOS long-dock, auto-hide & complete taskbar hiding defaults
+                        loaded.SettingsSchemaVersion = 2;
+                        loaded.DockAutoHide = true;
+                        loaded.DockAlwaysAutoHide = true;
+                        loaded.HideWindowsTaskbar = true;
+                        loaded.DockShowUtilityShelf = true;
+                        if (loaded.DockMinWidthPercent < 40.0)
+                            loaded.DockMinWidthPercent = 58.0;
+                        if (loaded.DockIconSpacing < 11.0)
+                            loaded.DockIconSpacing = 13.0;
+                        migrated = true;
+                    }
+
                     Current = Sanitize(loaded);
                     SyncStartupRegistryRead();
+                    if (migrated)
+                        Save(raiseEvent: false);
                     return;
                 }
             }
@@ -100,7 +118,8 @@ public sealed class SettingsService
         s.DockIconSize = Math.Clamp(s.DockIconSize, 32, 80);
         s.DockMagnificationScale = Math.Clamp(s.DockMagnificationScale, 1.0, 2.2);
         s.DockMagnificationRadius = Math.Clamp(s.DockMagnificationRadius, 1.5, 4.2);
-        s.DockIconSpacing = Math.Clamp(s.DockIconSpacing, 2, 20);
+        s.DockIconSpacing = Math.Clamp(s.DockIconSpacing, 4, 28);
+        s.DockMinWidthPercent = Math.Clamp(s.DockMinWidthPercent, 0, 85);
         s.DockPosition = s.DockPosition is "BottomLeft" or "BottomRight" ? s.DockPosition : "BottomCenter";
         s.DockAutoHideDelayMs = Math.Clamp(s.DockAutoHideDelayMs, 50, 1500);
 
@@ -150,12 +169,21 @@ public sealed class SettingsService
                 Path.Combine(progFiles, @"Google\Chrome\Application\chrome.exe"),
                 Path.Combine(progFiles86, @"Google\Chrome\Application\chrome.exe")
             }),
+            ("Visual Studio Code", new[]
+            {
+                Path.Combine(localAppData, @"Programs\Microsoft VS Code\Code.exe"),
+                Path.Combine(progFiles, @"Microsoft VS Code\Code.exe")
+            }),
             ("Windows Terminal", new[]
             {
                 Path.Combine(localAppData, @"Microsoft\WindowsApps\wt.exe")
             }),
+            ("Calculator", new[] { Path.Combine(sys32, "calc.exe") }),
+            ("Paint", new[] { Path.Combine(sys32, "mspaint.exe") }),
             ("Notepad", new[] { Path.Combine(sys32, "notepad.exe") }),
-            ("Task Manager", new[] { Path.Combine(sys32, "Taskmgr.exe") })
+            ("Snipping Tool", new[] { Path.Combine(sys32, "SnippingTool.exe") }),
+            ("Task Manager", new[] { Path.Combine(sys32, "Taskmgr.exe") }),
+            ("Control Panel", new[] { Path.Combine(sys32, "control.exe") })
         };
 
         foreach (var (name, paths) in candidates)

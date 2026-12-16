@@ -112,10 +112,19 @@ public partial class MainWindow : FluentWindow
         {
             bool isDark = ThemeHelper.ResolveIsDarkTheme(_settings.Current.GlassTheme);
             var appTheme = isDark ? ApplicationTheme.Dark : ApplicationTheme.Light;
-            ApplicationThemeManager.Apply(appTheme, WindowBackdropType.Mica, updateAccent: false);
+
+            // IMPORTANT: Pass WindowBackdropType.None globally so WPF-UI NEVER applies Mica/DWM
+            // backdrop or an opaque background to the transparent DockWindow or IslandWindow overlays.
+            ApplicationThemeManager.Apply(appTheme, WindowBackdropType.None, updateAccent: false);
 
             var accent = ThemeHelper.ParseAccentColor(_settings.Current.AccentTintHex);
             ApplicationAccentColorManager.Apply(accent, appTheme);
+
+            // Apply Mica backdrop strictly to this FluentWindow (Dashboard Studio) only.
+            if (IsLoaded)
+            {
+                WindowBackdrop.ApplyBackdrop(this, WindowBackdropType.Mica);
+            }
         }
         catch
         {

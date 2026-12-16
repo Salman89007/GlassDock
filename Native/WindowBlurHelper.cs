@@ -1,12 +1,23 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
 
 namespace GlassDock.Native;
 
+/// <summary>
+/// Pure layered transparent overlay window helper.
+/// Deliberately contains ZERO SetWindowCompositionAttribute, DwmSetWindowAttribute, or DwmEnableBlurBehindWindow calls
+/// so Windows DWM never renders a rectangular blur/tint bar behind transparent WPF windows.
+/// </summary>
 public static class WindowBlurHelper
 {
-    public static void HideFromAltTab(Window window, bool noActivate = false, bool clickThrough = false)
+    public static void ConfigureLayeredOverlay(
+        Window window,
+        bool noActivate = true,
+        bool clickThrough = false,
+        bool excludeFromScreenCapture = false,
+        Func<Point, bool>? clientDipHitPredicate = null)
     {
         var hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd == IntPtr.Zero) return;
@@ -23,24 +34,48 @@ public static class WindowBlurHelper
         Win32Native.SetWindowLongPtr(hwnd, Win32Native.GWL_EXSTYLE, new IntPtr(exStyle));
         SuppressDwmWindowFrameBorder(hwnd);
         DisableLegacyBlurBehind(hwnd);
+
+        if (excludeFromScreenCapture)
+        {
+            try
+            {
+                Win32Native.SetWindowDisplayAffinity(hwnd, Win32Native.WDA_EXCLUDEFROMCAPTURE);
+            }
+            catch
+            {
+                // Older builds ignore gracefully
+            }
+        }
+
+        if (clientDipHitPredicate != null && HwndSource.FromHwnd(hwnd) is HwndSource hwndSource)
+        {
+            hwndSource.AddHook((IntPtr _, int msg, IntPtr _, IntPtr lParam, ref bool handled) =>
+            {
+                if (msg == Win32Native.WM_NCHITTEST)
+                {
+                    long lp = lParam.ToInt64();
+                    int screenX = unchecked((short)(lp & 0xFFFF));
+                    int screenY = unchecked((short)((lp >> 16) & 0xFFFF));
+
+                    Point localDip = ScreenPixelToLocalDip(window, screenX, screenY);
+                    if (!clientDipHitPredicate(localDip))
+                    {
+                        handled = true;
+                        return new IntPtr(Win32Native.HTTRANSPARENT);
+                    }
+                }
+                return IntPtr.Zero;
+            });
+        }
     }
 
-    public static void SetClickThrough(Window window, bool clickThrough)
+    public static void HideFromAltTab(Window window, bool noActivate = false, bool clickThrough = false)
     {
-        var hwnd = new WindowInteropHelper(window).Handle;
-        if (hwnd == IntPtr.Zero) return;
-
-        var exStyle = (uint)Win32Native.GetWindowLongPtr(hwnd, Win32Native.GWL_EXSTYLE).ToInt64();
-        if (clickThrough)
-            exStyle |= Win32Native.WS_EX_TRANSPARENT;
-        else
-            exStyle &= ~Win32Native.WS_EX_TRANSPARENT;
-
-        Win32Native.SetWindowLongPtr(hwnd, Win32Native.GWL_EXSTYLE, new IntPtr(exStyle));
+        ConfigureLayeredOverlay(window, noActivate, clickThrough, excludeFromScreenCapture: false, clientDipHitPredicate: null);
     }
 
     /// <summary>
-    /// Ensures Windows 11 DWM never paints a 1px grey window border, shadow frame, or backdrop box
+    /// Ensures Windows 11 DWM never paints a 1px grey window border, shadow frame, or Mica/Acrylic backdrop box
     /// around full-width/transparent layered overlay windows (Dock, Dynamic Island, Magic Lamp).
     /// </summary>
     public static void SuppressDwmWindowFrameBorder(IntPtr hwnd)
@@ -89,6 +124,21 @@ public static class WindowBlurHelper
         catch
         {
             // Ignore if DWM composition is unavailable
+        }
+    }
+
+    public static Point ScreenPixelToLocalDip(Window window, int screenX, int screenY)
+    {
+        try
+        {
+            var source = PresentationSource.FromVisual(window);
+            Matrix fromDevice = source?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
+            Point screenDip = fromDevice.Transform(new Point(screenX, screenY));
+            return new Point(screenDip.X - window.Left, screenDip.Y - window.Top);
+        }
+        catch
+        {
+            return new Point(-9999, -9999);
         }
     }
 

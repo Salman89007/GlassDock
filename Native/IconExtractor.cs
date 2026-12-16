@@ -22,6 +22,99 @@ public static class IconExtractor
 
     public static void ClearCache() => PathCache.Clear();
 
+    public static ImageSource? GetStockIcon(int stockIconId)
+    {
+        string key = $"stock:{stockIconId}";
+        if (PathCache.TryGetValue(key, out var cached))
+            return cached;
+
+        try
+        {
+            var info = new Win32Native.SHSTOCKICONINFO
+            {
+                cbSize = (uint)Marshal.SizeOf<Win32Native.SHSTOCKICONINFO>()
+            };
+
+            // Try high-res Jumbo/ExtraLarge via system image list index first
+            if (Win32Native.SHGetStockIconInfo(stockIconId, Win32Native.SHGSI_SYSICONINDEX, ref info) == 0)
+            {
+                var jumbo = GetIconFromShellImageList(info.iSysImageIndex, Win32Native.SHIL_JUMBO);
+                if (jumbo != null && !IsMostlyTinyInJumbo(jumbo))
+                {
+                    PathCache[key] = jumbo;
+                    return jumbo;
+                }
+
+                var extraLarge = GetIconFromShellImageList(info.iSysImageIndex, Win32Native.SHIL_EXTRALARGE);
+                if (extraLarge != null)
+                {
+                    PathCache[key] = extraLarge;
+                    return extraLarge;
+                }
+            }
+
+            // Fallback to direct SHGSI_ICON | SHGSI_LARGEICON
+            info = new Win32Native.SHSTOCKICONINFO
+            {
+                cbSize = (uint)Marshal.SizeOf<Win32Native.SHSTOCKICONINFO>()
+            };
+            if (Win32Native.SHGetStockIconInfo(stockIconId, Win32Native.SHGSI_ICON | Win32Native.SHGSI_LARGEICON, ref info) == 0 &&
+                info.hIcon != IntPtr.Zero)
+            {
+                try
+                {
+                    var bmp = ConvertHIconToFrozenBitmap(info.hIcon);
+                    if (bmp != null)
+                        PathCache[key] = bmp;
+                    return bmp;
+                }
+                finally
+                {
+                    Win32Native.DestroyIcon(info.hIcon);
+                }
+            }
+        }
+        catch
+        {
+            // Ignore stock icon lookup failures
+        }
+
+        return null;
+    }
+
+    public static long GetRecycleBinItemCount()
+    {
+        try
+        {
+            var info = new Win32Native.SHQUERYRBINFO
+            {
+                cbSize = Marshal.SizeOf<Win32Native.SHQUERYRBINFO>()
+            };
+            if (Win32Native.SHQueryRecycleBin(null, ref info) == 0)
+                return Math.Max(0, info.i64NumItems);
+        }
+        catch
+        {
+            // Ignore query failures
+        }
+        return 0;
+    }
+
+    public static void EmptyRecycleBin(IntPtr ownerHwnd = default)
+    {
+        try
+        {
+            Win32Native.SHEmptyRecycleBin(
+                ownerHwnd,
+                null,
+                Win32Native.SHERB_NOCONFIRMATION | Win32Native.SHERB_NOPROGRESSUI);
+        }
+        catch
+        {
+            // Ignore shell empty failures
+        }
+    }
+
     public static ImageSource? GetIconForFile(string? filePath)
     {
         if (string.IsNullOrWhiteSpace(filePath))

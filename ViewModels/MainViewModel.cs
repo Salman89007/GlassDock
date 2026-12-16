@@ -164,6 +164,19 @@ public sealed class MainViewModel : INotifyPropertyChanged
     }
     public string DockIconSpacingLabel => $"{Math.Round(DockIconSpacing)} px";
 
+    public double DockMinWidthPercent
+    {
+        get => _settings.Current.DockMinWidthPercent;
+        set { _settings.Update(s => s.DockMinWidthPercent = Math.Round(value)); OnPropertyChanged(); OnPropertyChanged(nameof(DockMinWidthLabel)); }
+    }
+    public string DockMinWidthLabel => DockMinWidthPercent <= 1 ? "Auto" : $"{Math.Round(DockMinWidthPercent)}%";
+
+    public bool DockShowUtilityShelf
+    {
+        get => _settings.Current.DockShowUtilityShelf;
+        set { _settings.Update(s => s.DockShowUtilityShelf = value); OnPropertyChanged(); }
+    }
+
     public int DockPositionIndex
     {
         get => _settings.Current.DockPosition switch
@@ -184,6 +197,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         get => _settings.Current.DockAutoHide;
         set { _settings.Update(s => s.DockAutoHide = value); OnPropertyChanged(); }
+    }
+
+    public bool DockAlwaysAutoHide
+    {
+        get => _settings.Current.DockAlwaysAutoHide;
+        set { _settings.Update(s => s.DockAlwaysAutoHide = value); OnPropertyChanged(); }
     }
 
     public bool HideWindowsTaskbar

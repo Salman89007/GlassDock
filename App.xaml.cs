@@ -77,6 +77,7 @@ public partial class App : Application
 
         _magicLampService = new MagicLampService(_settingsService);
         _dockAppService = new DockAppService(_settingsService, _magicLampService);
+        _dockAppService.OpenStudioRequested += OpenDashboard;
         _mediaService = new MediaService();
         _audioService = new AudioService();
         _batteryService = new BatteryService();

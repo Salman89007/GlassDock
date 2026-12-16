@@ -119,43 +119,43 @@ public static class ThemeHelper
 
         if (isDark)
         {
-            // Subtle accent-tinted frosted obsidian gradient
-            byte r1 = (byte)Math.Clamp(18 + accent.R * 0.06, 0, 255);
-            byte g1 = (byte)Math.Clamp(22 + accent.G * 0.06, 0, 255);
-            byte b1 = (byte)Math.Clamp(32 + accent.B * 0.08, 0, 255);
+            // Liquid Glass v2.2 frosted obsidian gradient (#1A243C -> #0B101D)
+            byte r1 = (byte)Math.Clamp(22 + accent.R * 0.06, 0, 255);
+            byte g1 = (byte)Math.Clamp(30 + accent.G * 0.06, 0, 255);
+            byte b1 = (byte)Math.Clamp(48 + accent.B * 0.08, 0, 255);
 
             var surface = new LinearGradientBrush(
                 Color.FromArgb(alpha, r1, g1, b1),
-                Color.FromArgb((byte)Math.Min(255, alpha + 16), 9, 11, 18),
+                Color.FromArgb((byte)Math.Min(255, alpha + 20), 11, 16, 29),
                 90);
             surface.Freeze();
 
             var sheen = new LinearGradientBrush(
-                Color.FromArgb(46, 255, 255, 255),
+                Color.FromArgb(54, 255, 255, 255),
                 Color.FromArgb(0, 255, 255, 255),
                 90);
             sheen.Freeze();
 
             // Crisp 1px top-highlight glass rim
             var border = new LinearGradientBrush(
-                Color.FromArgb(115, 255, 255, 255),
-                Color.FromArgb(34, 255, 255, 255),
+                Color.FromArgb(132, 255, 255, 255),
+                Color.FromArgb(38, 255, 255, 255),
                 90);
             border.Freeze();
 
             var glowBorder = new SolidColorBrush(Color.FromArgb(glowAlpha, accent.R, accent.G, accent.B));
             glowBorder.Freeze();
 
-            var secText = new SolidColorBrush(Color.FromArgb(190, 203, 213, 225));
+            var secText = new SolidColorBrush(Color.FromArgb(196, 203, 213, 225));
             secText.Freeze();
 
-            var sep = new SolidColorBrush(Color.FromArgb(66, 255, 255, 255));
+            var sep = new SolidColorBrush(Color.FromArgb(62, 255, 255, 255));
             sep.Freeze();
 
             var indicator = new SolidColorBrush(accent);
             indicator.Freeze();
 
-            var tipBg = new SolidColorBrush(Color.FromArgb(236, 18, 22, 32));
+            var tipBg = new SolidColorBrush(Color.FromArgb(242, 15, 23, 42));
             tipBg.Freeze();
 
             return new GlassPalette(

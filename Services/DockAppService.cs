@@ -18,14 +18,17 @@ public sealed class DockAppService : IDisposable
     private readonly ImageSource _fallbackIcon;
 
     private IntPtr _lastExternalForegroundHwnd = IntPtr.Zero;
+    private DateTime _lastRecycleCheckUtc = DateTime.MinValue;
+    private bool? _lastRecycleBinFull;
     private bool _disposed;
 
     public ObservableCollection<DockItem> Items { get; } = new();
 
-    public int RunningAppsCount => Items.Count(i => !i.IsSeparator && i.IsRunning);
+    public int RunningAppsCount => Items.Count(i => !i.IsSeparator && !i.IsUtility && i.IsRunning);
     public int PinnedAppsCount => _settings.Current.PinnedApps.Count;
 
     public event Action? ItemsLayoutChanged;
+    public event Action? OpenStudioRequested;
 
     public DockAppService(SettingsService settings, MagicLampService magicLamp)
     {
@@ -40,7 +43,19 @@ public sealed class DockAppService : IDisposable
         _windowPollTimer.Tick += (_, _) => RefreshRunningWindows();
 
         RebuildFromSettings();
+        _settings.SettingsChanged += OnSettingsChanged;
         _windowPollTimer.Start();
+    }
+
+    private void OnSettingsChanged(AppSettings s)
+    {
+        if (_disposed) return;
+        Application.Current?.Dispatcher.InvokeAsync(() =>
+        {
+            if (_disposed) return;
+            if (SyncUtilityShelf(s.DockIconSize, s.DockIconSpacing * 0.5))
+                ItemsLayoutChanged?.Invoke();
+        });
     }
 
     public void Reload()
@@ -65,9 +80,12 @@ public sealed class DockAppService : IDisposable
         double baseSize = _settings.Current.DockIconSize;
         double halfSpacing = _settings.Current.DockIconSpacing * 0.5;
 
-        var existingById = Items
-            .Where(i => !i.IsSeparator)
-            .ToDictionary(i => i.Id, StringComparer.OrdinalIgnoreCase);
+        var existingById = new Dictionary<string, DockItem>(StringComparer.OrdinalIgnoreCase);
+        foreach (var existingItem in Items)
+        {
+            if (!existingItem.IsSeparator && !existingItem.IsUtility && !string.IsNullOrEmpty(existingItem.Id))
+                existingById.TryAdd(existingItem.Id, existingItem);
+        }
 
         var newOrder = new List<DockItem>();
 
@@ -164,14 +182,17 @@ public sealed class DockAppService : IDisposable
             }
         }
 
-        var existingUnpinned = Items
-            .Where(i => !i.IsPinned && !i.IsSeparator)
-            .ToDictionary(i => i.Id, StringComparer.OrdinalIgnoreCase);
+        var existingUnpinned = new Dictionary<string, DockItem>(StringComparer.OrdinalIgnoreCase);
+        foreach (var unpinnedItem in Items)
+        {
+            if (!unpinnedItem.IsPinned && !unpinnedItem.IsSeparator && !unpinnedItem.IsUtility && !string.IsNullOrEmpty(unpinnedItem.Id))
+                existingUnpinned.TryAdd(unpinnedItem.Id, unpinnedItem);
+        }
 
         for (int i = Items.Count - 1; i >= 0; i--)
         {
             var item = Items[i];
-            if (!item.IsPinned && !item.IsSeparator && !grouped.ContainsKey(item.Id))
+            if (!item.IsPinned && !item.IsSeparator && !item.IsUtility && !grouped.ContainsKey(item.Id))
             {
                 Items.RemoveAt(i);
                 structureChanged = true;
@@ -193,6 +214,7 @@ public sealed class DockAppService : IDisposable
                 var item = new DockItem
                 {
                     Id = key,
+                    Kind = DockItemKind.Application,
                     Title = WindowEnumerator.GetFriendlyAppName(first.ExecutablePath, first.Title),
                     ExecutablePath = first.ExecutablePath,
                     Icon = ResolveIcon(null, first.ExecutablePath, first.Hwnd),
@@ -201,21 +223,22 @@ public sealed class DockAppService : IDisposable
                     HalfSpacing = halfSpacing
                 };
                 UpdateItemFromWindows(item, wins);
-                Items.Add(item);
+                int insertPos = FindUtilityShelfStartIndex();
+                Items.Insert(insertPos, item);
                 structureChanged = true;
             }
         }
 
-        bool hasPinned = Items.Any(i => i.IsPinned);
-        bool hasUnpinned = Items.Any(i => !i.IsPinned && !i.IsSeparator);
-        var separator = Items.FirstOrDefault(i => i.IsSeparator);
+        bool hasPinned = Items.Any(i => i.IsPinned && !i.IsUtility);
+        bool hasUnpinned = Items.Any(i => !i.IsPinned && !i.IsSeparator && !i.IsUtility);
+        var separator = Items.FirstOrDefault(i => i.IsSeparator && i.Id == "__separator__");
 
         if (hasPinned && hasUnpinned)
         {
-            int targetIndex = Items.TakeWhile(i => i.IsPinned).Count();
+            int targetIndex = Items.TakeWhile(i => i.IsPinned && !i.IsUtility).Count();
             if (separator == null)
             {
-                Items.Insert(targetIndex, new DockItem { Id = "__separator__", IsSeparator = true });
+                Items.Insert(targetIndex, new DockItem { Id = "__separator__", Kind = DockItemKind.Separator, IsSeparator = true });
                 structureChanged = true;
             }
             else
@@ -234,8 +257,181 @@ public sealed class DockAppService : IDisposable
             structureChanged = true;
         }
 
+        if (SyncUtilityShelf(baseSize, halfSpacing))
+            structureChanged = true;
+
+        RefreshRecycleBinStateIfDue();
+
         if (structureChanged)
             ItemsLayoutChanged?.Invoke();
+    }
+
+    private int FindUtilityShelfStartIndex()
+    {
+        for (int i = 0; i < Items.Count; i++)
+        {
+            if (Items[i].Id == "__utility_separator__" || Items[i].IsUtility)
+                return i;
+        }
+        return Items.Count;
+    }
+
+    private bool SyncUtilityShelf(double baseSize, double halfSpacing)
+    {
+        bool changed = false;
+        bool wantShelf = _settings.Current.DockShowUtilityShelf;
+
+        if (!wantShelf)
+        {
+            for (int i = Items.Count - 1; i >= 0; i--)
+            {
+                if (Items[i].Id == "__utility_separator__" || Items[i].IsUtility)
+                {
+                    Items.RemoveAt(i);
+                    changed = true;
+                }
+            }
+            return changed;
+        }
+
+        bool hasUtilitySep = Items.Any(i => i.Id == "__utility_separator__");
+        bool hasDownloads = Items.Any(i => i.Kind == DockItemKind.DownloadsFolder);
+        bool hasStudio = Items.Any(i => i.Kind == DockItemKind.StudioShortcut);
+        bool hasTrash = Items.Any(i => i.Kind == DockItemKind.RecycleBin);
+
+        if (!hasUtilitySep)
+        {
+            Items.Add(new DockItem
+            {
+                Id = "__utility_separator__",
+                Kind = DockItemKind.Separator,
+                IsSeparator = true
+            });
+            changed = true;
+        }
+
+        if (!hasDownloads)
+        {
+            string downloadsPath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                "Downloads");
+            Items.Add(new DockItem
+            {
+                Id = "__utility_downloads__",
+                Kind = DockItemKind.DownloadsFolder,
+                Title = "Downloads",
+                ExecutablePath = downloadsPath,
+                Icon = IconExtractor.GetIconForFile(downloadsPath) ?? _fallbackIcon,
+                BaseSize = baseSize,
+                HalfSpacing = halfSpacing
+            });
+            changed = true;
+        }
+
+        if (!hasStudio)
+        {
+            Items.Add(new DockItem
+            {
+                Id = "__utility_studio__",
+                Kind = DockItemKind.StudioShortcut,
+                Title = "GlassDock Studio",
+                Icon = LoadStudioAppIcon() ?? _fallbackIcon,
+                BaseSize = baseSize,
+                HalfSpacing = halfSpacing
+            });
+            changed = true;
+        }
+
+        if (!hasTrash)
+        {
+            bool isFull = IconExtractor.GetRecycleBinItemCount() > 0;
+            _lastRecycleBinFull = isFull;
+            _lastRecycleCheckUtc = DateTime.UtcNow;
+
+            Items.Add(new DockItem
+            {
+                Id = "__utility_trash__",
+                Kind = DockItemKind.RecycleBin,
+                Title = isFull ? "Recycle Bin (Items Inside)" : "Recycle Bin",
+                Icon = IconExtractor.GetStockIcon(isFull ? Win32Native.SIID_RECYCLERFULL : Win32Native.SIID_RECYCLER) ?? _fallbackIcon,
+                BaseSize = baseSize,
+                HalfSpacing = halfSpacing
+            });
+            changed = true;
+        }
+
+        return changed;
+    }
+
+    private void RefreshRecycleBinStateIfDue(bool force = false)
+    {
+        if (!_settings.Current.DockShowUtilityShelf)
+            return;
+
+        if (!force && (DateTime.UtcNow - _lastRecycleCheckUtc).TotalSeconds < 2.5)
+            return;
+
+        _lastRecycleCheckUtc = DateTime.UtcNow;
+        var trashItem = Items.FirstOrDefault(i => i.Kind == DockItemKind.RecycleBin);
+        if (trashItem == null)
+            return;
+
+        long count = IconExtractor.GetRecycleBinItemCount();
+        bool isFull = count > 0;
+        if (_lastRecycleBinFull != isFull || force)
+        {
+            _lastRecycleBinFull = isFull;
+            trashItem.Title = isFull ? $"Recycle Bin ({count} {(count == 1 ? "item" : "items")})" : "Recycle Bin";
+            trashItem.Icon = IconExtractor.GetStockIcon(isFull ? Win32Native.SIID_RECYCLERFULL : Win32Native.SIID_RECYCLER) ?? _fallbackIcon;
+        }
+    }
+
+    public void EmptyRecycleBinNow()
+    {
+        IconExtractor.EmptyRecycleBin();
+        RefreshRecycleBinStateIfDue(force: true);
+    }
+
+    public void OpenRecycleBin()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", "shell:RecycleBinFolder") { UseShellExecute = true });
+        }
+        catch { }
+    }
+
+    public void OpenDownloadsFolder()
+    {
+        try
+        {
+            string downloads = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                "Downloads");
+            if (!Directory.Exists(downloads))
+                downloads = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            Process.Start(new ProcessStartInfo(downloads) { UseShellExecute = true });
+        }
+        catch { }
+    }
+
+    private static ImageSource? LoadStudioAppIcon()
+    {
+        try
+        {
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.UriSource = new Uri("pack://application:,,,/Assets/GlassDock.ico", UriKind.Absolute);
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.DecodePixelWidth = 96;
+            bmp.EndInit();
+            bmp.Freeze();
+            return bmp;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private void UpdateItemFromWindows(DockItem item, List<RunningWindowInfo> wins)
@@ -255,6 +451,22 @@ public sealed class DockAppService : IDisposable
     public async Task HandleItemClickAsync(DockItem item, Rect iconScreenPixels)
     {
         if (item.IsSeparator) return;
+
+        if (item.Kind == DockItemKind.DownloadsFolder)
+        {
+            OpenDownloadsFolder();
+            return;
+        }
+        if (item.Kind == DockItemKind.StudioShortcut)
+        {
+            OpenStudioRequested?.Invoke();
+            return;
+        }
+        if (item.Kind == DockItemKind.RecycleBin)
+        {
+            OpenRecycleBin();
+            return;
+        }
 
         if (!item.IsRunning || item.PrimaryHwnd == IntPtr.Zero)
         {
@@ -538,6 +750,7 @@ public sealed class DockAppService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _settings.SettingsChanged -= OnSettingsChanged;
         _windowPollTimer.Stop();
     }
 }

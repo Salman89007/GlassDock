@@ -56,9 +56,32 @@
                 </StackPanel>
             </ui:CardControl.Header>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Slider Width="190" Minimum="2" Maximum="18" Value="{Binding DockIconSpacing}" VerticalAlignment="Center" />
+                <Slider Width="190" Minimum="4" Maximum="28" Value="{Binding DockIconSpacing}" VerticalAlignment="Center" />
                 <TextBlock Text="{Binding DockIconSpacingLabel}" Width="56" TextAlignment="Right" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,0,0,0" />
             </StackPanel>
+        </ui:CardControl>
+
+        <ui:CardControl Icon="{ui:SymbolIcon ArrowMaximize24}" Margin="0,0,0,10">
+            <ui:CardControl.Header>
+                <StackPanel>
+                    <TextBlock Text="Dock Length (Minimum Span)" FontSize="14" FontWeight="Medium" />
+                    <TextBlock Text="Elongates the glass dock bar lengthwise across the bottom of the screen (0% = auto-fit)" FontSize="12" Opacity="0.68" />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Slider Width="190" Minimum="0" Maximum="85" Value="{Binding DockMinWidthPercent}" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding DockMinWidthLabel}" Width="56" TextAlignment="Right" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,0,0,0" />
+            </StackPanel>
+        </ui:CardControl>
+
+        <ui:CardControl Icon="{ui:SymbolIcon FolderOpen24}" Margin="0,0,0,10">
+            <ui:CardControl.Header>
+                <StackPanel>
+                    <TextBlock Text="macOS Utility Shelf" FontSize="14" FontWeight="Medium" />
+                    <TextBlock Text="Show Downloads folder, GlassDock Studio shortcut, and live Recycle Bin on the right side of the Dock" FontSize="12" Opacity="0.68" />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ui:ToggleSwitch IsChecked="{Binding DockShowUtilityShelf}" />
         </ui:CardControl>
 
         <ui:CardControl Icon="{ui:SymbolIcon Drop24}" Margin="0,0,0,10">
@@ -98,14 +121,24 @@
             <ui:ToggleSwitch IsChecked="{Binding HideWindowsTaskbar}" />
         </ui:CardControl>
 
-        <ui:CardControl Icon="{ui:SymbolIcon PanelBottomContract20}" Margin="0,0,0,22">
+        <ui:CardControl Icon="{ui:SymbolIcon PanelBottomContract20}" Margin="0,0,0,10">
             <ui:CardControl.Header>
                 <StackPanel>
                     <TextBlock Text="Auto-Hide Dock" FontSize="14" FontWeight="Medium" />
-                    <TextBlock Text="Slide away via spring animation when maximized or overlapped; touch bottom edge to reveal" FontSize="12" Opacity="0.68" />
+                    <TextBlock Text="Slide completely off-screen when unused; touch the bottom edge to spring up instantly" FontSize="12" Opacity="0.68" />
                 </StackPanel>
             </ui:CardControl.Header>
             <ui:ToggleSwitch IsChecked="{Binding DockAutoHide}" />
+        </ui:CardControl>
+
+        <ui:CardControl Icon="{ui:SymbolIcon Sparkle24}" Margin="0,0,0,22">
+            <ui:CardControl.Header>
+                <StackPanel>
+                    <TextBlock Text="Always Auto-Hide (macOS Mode)" FontSize="14" FontWeight="Medium" />
+                    <TextBlock Text="Hide even on empty desktop when cursor leaves (turn off to only dodge overlapping windows)" FontSize="12" Opacity="0.68" />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ui:ToggleSwitch IsChecked="{Binding DockAlwaysAutoHide}" />
         </ui:CardControl>
 
         <!-- Visual Pinned Apps Manager -->

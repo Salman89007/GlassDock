@@ -4,6 +4,15 @@ using System.Windows.Media;
 
 namespace GlassDock.Models;
 
+public enum DockItemKind
+{
+    Application,
+    Separator,
+    DownloadsFolder,
+    StudioShortcut,
+    RecycleBin
+}
+
 /// <summary>
 /// Represents an icon slot on the Floating Dock.
 /// Layout dimensions (BaseSize) stay constant during hover; all magnification, horizontal neighbor push,
@@ -40,6 +49,10 @@ public sealed class DockItem : INotifyPropertyChanged
     internal double BouncePhase = -1.0; // >= 0 while playing launch bounce
 
     public string Id { get; init; } = string.Empty;
+
+    public DockItemKind Kind { get; init; } = DockItemKind.Application;
+
+    public bool IsUtility => Kind is DockItemKind.DownloadsFolder or DockItemKind.StudioShortcut or DockItemKind.RecycleBin;
 
     public bool IsSeparator
     {
@@ -156,8 +169,8 @@ public sealed class DockItem : INotifyPropertyChanged
         set => SetField(ref _renderOffsetY, value);
     }
 
-    public double IndicatorWidth => IsActive ? 6.5 : 5.0;
-    public double IndicatorOpacity => IsRunning ? (IsActive ? 1.0 : 0.78) : 0.0;
+    public double IndicatorWidth => IsActive ? 14.0 : 5.0;
+    public double IndicatorOpacity => IsRunning ? (IsActive ? 1.0 : 0.72) : 0.0;
 
     public List<IntPtr> WindowHandles { get; } = new();
 

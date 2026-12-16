@@ -232,7 +232,7 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
 
-                                <Border Grid.Column="0" Width="60" Height="60" CornerRadius="14" ClipToBounds="True" VerticalAlignment="Center">
+                                <Border Grid.Column="0" Width="62" Height="62" CornerRadius="15" ClipToBounds="True" VerticalAlignment="Center">
                                     <Border.Background>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
                                             <GradientStop Color="#3B82F6" Offset="0" />

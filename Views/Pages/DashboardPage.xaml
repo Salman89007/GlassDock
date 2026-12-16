@@ -17,13 +17,13 @@
             </Border>
         </DockPanel>
 
-        <!-- Product hero and miniature desktop preview (always dark obsidian showcase for high contrast in Light & Dark themes) -->
-        <Border CornerRadius="20" Margin="0,0,0,20" BorderBrush="#4860A5FA" BorderThickness="1" ClipToBounds="True">
+        <!-- Product hero and miniature desktop preview (Liquid Glass v2.2 showcase) -->
+        <Border CornerRadius="20" Margin="0,0,0,20" BorderBrush="#5760A5FA" BorderThickness="1" ClipToBounds="True">
             <Border.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop Color="#F4172544" Offset="0" />
-                    <GradientStop Color="#F619163B" Offset="0.52" />
-                    <GradientStop Color="#FA0D1324" Offset="1" />
+                    <GradientStop Color="#F5172554" Offset="0" />
+                    <GradientStop Color="#F51E1B4B" Offset="0.52" />
+                    <GradientStop Color="#FA0F172A" Offset="1" />
                 </LinearGradientBrush>
             </Border.Background>
             <Grid MinHeight="238">
@@ -32,21 +32,21 @@
                     <ColumnDefinition Width="0.95*" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="26,24,14,24">
-                    <Border Padding="9,5" CornerRadius="12" Background="#333B82F6" HorizontalAlignment="Left" Margin="0,0,0,13">
-                        <TextBlock Text="GLASSDOCK  ·  STUDIO v2.1" FontSize="9.5" FontWeight="Bold" Foreground="#BFDBFE" />
+                    <Border Padding="10,4" CornerRadius="12" Background="#2938BDF8" HorizontalAlignment="Left" Margin="0,0,0,13">
+                        <TextBlock Text="GLASSDOCK  ·  LIQUID GLASS v2.2" FontSize="9.5" FontWeight="Bold" Foreground="#BAE6FD" />
                     </Border>
                     <TextBlock Text="A calmer way to move" FontFamily="Segoe UI Variable Display, Segoe UI"
                                Foreground="#F8FAFC" FontSize="25" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <TextBlock Text="through your desktop." FontFamily="Segoe UI Variable Display, Segoe UI"
                                Foreground="#F8FAFC" FontSize="25" FontWeight="SemiBold" TextWrapping="Wrap" />
-                    <TextBlock Text="Your dock hides the Windows taskbar cleanly, Dynamic Island tucks away until needed, and Magic Lamp warps at display refresh rate."
+                    <TextBlock Text="Frosted floating dock, OLED Dynamic Island that tucks cleanly into the top bezel, and vsync-locked Magic Lamp Genie animations."
                                Foreground="#CBD5E1" FontSize="12.5"
                                TextWrapping="Wrap" MaxWidth="395" Margin="0,9,16,17" />
                     <StackPanel Orientation="Horizontal">
                         <ui:Button Content="Preview Magic Lamp" Icon="{ui:SymbolIcon Sparkle24}" Appearance="Primary"
                                    Padding="14,8" Margin="0,0,8,0" Click="OnTestMagicLampClick" />
-                        <ui:Button Content="Refresh dock" Icon="{ui:SymbolIcon ArrowClockwise24}" Appearance="Secondary"
-                                   Foreground="#F8FAFC" Background="#24FFFFFF" BorderBrush="#38FFFFFF"
+                        <ui:Button Content="Refresh Dock" Icon="{ui:SymbolIcon ArrowClockwise24}" Appearance="Secondary"
+                                   Foreground="#F8FAFC" Background="#1AFFFFFF" BorderBrush="#2EFFFFFF"
                                    Padding="13,8" Click="OnReloadDockClick" />
                     </StackPanel>
                 </StackPanel>
@@ -70,33 +70,36 @@
                         <Grid Grid.Row="1" Margin="0,12,0,10">
                             <Border CornerRadius="11" Background="#18283F60" BorderBrush="#20FFFFFF" BorderThickness="1" />
                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <Border Padding="12,5" CornerRadius="12" Background="#D80A0D14" BorderBrush="#33FFFFFF" BorderThickness="1" HorizontalAlignment="Center" Margin="0,0,0,19">
+                                <Border Padding="12,5" CornerRadius="12" Background="#F5040508" BorderBrush="#2EFFFFFF" BorderThickness="1" HorizontalAlignment="Center" Margin="0,0,0,19">
                                     <StackPanel Orientation="Horizontal">
-                                        <Ellipse Width="6" Height="6" Fill="#60A5FA" Margin="0,0,7,0" VerticalAlignment="Center" />
-                                        <TextBlock Text="Media controls · ready" FontSize="9" Foreground="#E2E8F0" />
+                                        <Ellipse Width="6" Height="6" Fill="#38BDF8" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                        <TextBlock Text="Now Playing · Live EQ" FontSize="9.5" Foreground="#E2E8F0" />
                                     </StackPanel>
                                 </Border>
-                                <Border Padding="11,7" CornerRadius="17" Background="#D91A1C25" BorderBrush="#40FFFFFF" BorderThickness="1" HorizontalAlignment="Center">
+                                <Border Padding="11,7" CornerRadius="16" Background="#D9141A29" BorderBrush="#38FFFFFF" BorderThickness="1" HorizontalAlignment="Center">
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Border Width="27" Height="27" CornerRadius="8" Background="#314F46A5" Margin="0,0,8,0">
-                                            <ui:SymbolIcon Symbol="Home24" FontSize="14" Foreground="#C4B5FD" />
+                                        <Border Width="26" Height="26" CornerRadius="8" Background="#596366F1" BorderBrush="#A66366F1" BorderThickness="1" Margin="0,0,8,0">
+                                            <ui:SymbolIcon Symbol="Home24" FontSize="13.5" Foreground="#E0E7FF" />
                                         </Border>
-                                        <Border Width="27" Height="27" CornerRadius="8" Background="#314F91D5" Margin="0,0,8,0">
-                                            <ui:SymbolIcon Symbol="Globe24" FontSize="14" Foreground="#BFDBFE" />
+                                        <Border Width="26" Height="26" CornerRadius="8" Background="#593B82F6" BorderBrush="#A63B82F6" BorderThickness="1" Margin="0,0,8,0">
+                                            <ui:SymbolIcon Symbol="Globe24" FontSize="13.5" Foreground="#DBEAFE" />
                                         </Border>
-                                        <Border Width="27" Height="27" CornerRadius="8" Background="#3134D399" Margin="0,0,8,0">
-                                            <ui:SymbolIcon Symbol="FolderOpen24" FontSize="14" Foreground="#A7F3D0" />
+                                        <Border Width="26" Height="26" CornerRadius="8" Background="#5910B981" BorderBrush="#A610B981" BorderThickness="1" Margin="0,0,8,0">
+                                            <ui:SymbolIcon Symbol="FolderOpen24" FontSize="13.5" Foreground="#D1FAE5" />
                                         </Border>
-                                        <Border Width="27" Height="27" CornerRadius="8" Background="#31F59E0B">
-                                            <ui:SymbolIcon Symbol="Settings24" FontSize="14" Foreground="#FDE68A" />
+                                        <Border Width="26" Height="26" CornerRadius="8" Background="#59F59E0B" BorderBrush="#A6F59E0B" BorderThickness="1" Margin="0,0,8,0">
+                                            <ui:SymbolIcon Symbol="Sparkle24" FontSize="13.5" Foreground="#FEF3C7" />
+                                        </Border>
+                                        <Border Width="26" Height="26" CornerRadius="8" Background="#59EC4899" BorderBrush="#A6EC4899" BorderThickness="1">
+                                            <ui:SymbolIcon Symbol="Settings24" FontSize="13.5" Foreground="#FCE7F3" />
                                         </Border>
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
                         </Grid>
                         <DockPanel Grid.Row="2">
-                            <TextBlock Text="FLOATING DOCK" FontSize="8.5" FontWeight="Bold" Foreground="#94A3B8" />
-                            <TextBlock Text="SPRING MAGNIFICATION" FontSize="8.5" FontWeight="SemiBold" Foreground="#86EFAC" HorizontalAlignment="Right" />
+                            <TextBlock Text="FLOATING DOCK + ISLAND" FontSize="8.5" FontWeight="Bold" Foreground="#94A3B8" />
+                            <TextBlock Text="VSYNC SPRING ENGINE" FontSize="8.5" FontWeight="SemiBold" Foreground="#34D399" HorizontalAlignment="Right" />
                         </DockPanel>
                     </Grid>
                 </Grid>

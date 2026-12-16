@@ -19,7 +19,7 @@ public partial class DockWindow : Window
     private readonly DispatcherTimer _autoHidePollTimer; // Background OS cursor/overlap check ONLY (not an animation timer)
     private readonly Stopwatch _renderClock = new();
 
-    private readonly DampedSpring _autoHideSpring = new(0.0, stiffness: 220.0, dampingRatio: 0.92);
+    private readonly DampedSpring _autoHideSpring = new(0.0, stiffness: 290.0, dampingRatio: 0.88);
     private double _tooltipOpacity;
     private double _tooltipTargetOpacity;
     private double _tooltipX;
@@ -39,6 +39,7 @@ public partial class DockWindow : Window
     private Point _mousePosInRoot;
     private double _lastFrameSeconds;
     private DateTime _autoHideTriggerTime = DateTime.MinValue;
+    private DateTime _revealGraceUntilUtc = DateTime.UtcNow.AddMilliseconds(1800);
 
     public event Action? OpenStudioRequested;
     public event Action? ExitAppRequested;
@@ -57,7 +58,12 @@ public partial class DockWindow : Window
 
         SourceInitialized += (_, _) =>
         {
-            WindowBlurHelper.HideFromAltTab(this, noActivate: true, clickThrough: false);
+            WindowBlurHelper.ConfigureLayeredOverlay(
+                this,
+                noActivate: true,
+                clickThrough: false,
+                excludeFromScreenCapture: false,
+                clientDipHitPredicate: IsPointInsideInteractiveDockArea);
         };
 
         Loaded += (_, _) =>
@@ -67,10 +73,22 @@ public partial class DockWindow : Window
             SyncRestingPillGeometry(immediate: true);
         };
 
-        // Light background OS polling ONLY for auto-hide overlap/edge check (animation itself runs on CompositionTarget.Rendering)
+        DockHitArea.SizeChanged += (_, _) =>
+        {
+            if (IsLoaded)
+                SyncRestingPillGeometry(immediate: !_isPointerInside);
+        };
+
+        RootStage.SizeChanged += (_, _) =>
+        {
+            if (IsLoaded)
+                SyncRestingPillGeometry(immediate: !_isPointerInside);
+        };
+
+        // Fast 20 Hz lightweight OS cursor edge check for instant macOS-grade auto-hide reveal (animation runs on CompositionTarget.Rendering)
         _autoHidePollTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
-            Interval = TimeSpan.FromMilliseconds(180)
+            Interval = TimeSpan.FromMilliseconds(50)
         };
         _autoHidePollTimer.Tick += OnAutoHidePollTick;
         _autoHidePollTimer.Start();
@@ -106,7 +124,7 @@ public partial class DockWindow : Window
     public void PositionStageOnPrimaryMonitor()
     {
         double screenW = SystemParameters.PrimaryScreenWidth;
-        bool taskbarTucked = _settings.Current.HideWindowsTaskbar || _settings.Current.DockAutoHide;
+        bool taskbarTucked = _settings.Current.HideWindowsTaskbar;
         double bottomAnchor = taskbarTucked
             ? SystemParameters.PrimaryScreenHeight
             : SystemParameters.WorkArea.Bottom;
@@ -115,7 +133,29 @@ public partial class DockWindow : Window
         Left = 0;
         Top = bottomAnchor - Height;
 
+        if (IsLoaded)
+            UpdateLayout();
+
         SyncRestingPillGeometry(immediate: true);
+    }
+
+    private bool IsPointInsideInteractiveDockArea(Point localDip)
+    {
+        if (Visibility != Visibility.Visible)
+            return false;
+
+        Rect pill = PillVisual.CurrentPillRect;
+        if (pill.Width <= 4 || pill.Height <= 4)
+            return false;
+
+        double yShift = AutoHideTranslate.Y;
+        double top = Math.Max(0.0, pill.Top + yShift - PillVisual.CurrentHoverHeadroom);
+        double bottom = pill.Bottom + yShift + (PillVisual.CurrentHoverHeadroom > 0.0 ? 12.0 : 4.0);
+
+        return localDip.X >= pill.Left - 4.0 &&
+               localDip.X <= pill.Right + 4.0 &&
+               localDip.Y >= top &&
+               localDip.Y <= bottom;
     }
 
     private void OnSettingsChanged(AppSettings s)
@@ -183,17 +223,42 @@ public partial class DockWindow : Window
         }
     }
 
+    private (double Left, double Top, double Width, double Height) ComputeTargetPillBounds(double totalExtra)
+    {
+        var s = _settings.Current;
+        Point hitOrigin = DockHitArea.TranslatePoint(new Point(0, 0), RootStage);
+        double pillH = s.DockIconSize + 22.0;
+        double pillTop = RootStage.ActualHeight - _viewModel.DockMargin.Bottom - pillH;
+        double stageW = Math.Max(ActualWidth, SystemParameters.PrimaryScreenWidth);
+
+        double naturalWidth = DockHitArea.ActualWidth + totalExtra;
+        double minPercentWidth = s.DockMinWidthPercent > 1.0
+            ? Math.Min(stageW - 36.0, stageW * (s.DockMinWidthPercent / 100.0))
+            : 0.0;
+
+        // Long macOS-style silhouette: honor configured minimum dock length while still breathing smoothly on hover
+        double targetWidth = Math.Max(naturalWidth, minPercentWidth + totalExtra * 0.45);
+        targetWidth = Math.Min(targetWidth, Math.Max(120.0, stageW - 24.0));
+
+        double hitCenterX = hitOrigin.X + DockHitArea.ActualWidth * 0.5;
+        double targetLeft = s.DockPosition switch
+        {
+            "BottomLeft" => hitOrigin.X - totalExtra * 0.25,
+            "BottomRight" => (hitOrigin.X + DockHitArea.ActualWidth) - targetWidth + totalExtra * 0.25,
+            _ => hitCenterX - targetWidth * 0.5
+        };
+
+        targetLeft = Math.Clamp(targetLeft, 12.0, Math.Max(12.0, stageW - targetWidth - 12.0));
+        return (targetLeft, pillTop, targetWidth, pillH);
+    }
+
     private void SyncRestingPillGeometry(bool immediate)
     {
         if (!IsLoaded || DockHitArea.ActualWidth < 8)
             return;
 
         var s = _settings.Current;
-        Point hitOrigin = DockHitArea.TranslatePoint(new Point(0, 0), RootStage);
-        double pillH = s.DockIconSize + 20.0;
-        double pillTop = RootStage.ActualHeight - _viewModel.DockMargin.Bottom - pillH;
-        double pillLeft = hitOrigin.X;
-        double pillWidth = DockHitArea.ActualWidth;
+        var (pillLeft, pillTop, pillWidth, pillH) = ComputeTargetPillBounds(0.0);
 
         if (immediate || !_pillInitialized)
         {
@@ -403,11 +468,7 @@ public partial class DockWindow : Window
         // 4. Smoothly expand the GPU-drawn frosted glass pill to track the spread icons (zero layout passes!)
         if (DockHitArea.ActualWidth > 8)
         {
-            Point hitOrigin = DockHitArea.TranslatePoint(new Point(0, 0), RootStage);
-            double pillH = baseSize + 20.0;
-            double pillTop = RootStage.ActualHeight - _viewModel.DockMargin.Bottom - pillH;
-            double targetPillWidth = DockHitArea.ActualWidth + totalExtra;
-            double targetPillLeft = hitOrigin.X - totalExtra * 0.5;
+            var (targetPillLeft, pillTop, targetPillWidth, pillH) = ComputeTargetPillBounds(totalExtra);
 
             if (SpringPhysics.StepExponential(ref _currentPillLeft, targetPillLeft, 21.0, dt, 0.15))
                 anyMoving = true;
@@ -501,6 +562,55 @@ public partial class DockWindow : Window
             Style = menuStyle,
             PlacementTarget = fe
         };
+
+        // Dedicated right-click menus for macOS utility shelf items (Recycle Bin, Downloads, Studio)
+        if (item.Kind == DockItemKind.RecycleBin)
+        {
+            var openTrash = new MenuItem { Header = "Open Recycle Bin", Style = itemStyle };
+            openTrash.Click += (_, _) => _dockApps.OpenRecycleBin();
+            menu.Items.Add(openTrash);
+
+            var emptyTrash = new MenuItem { Header = "Empty Recycle Bin", Style = itemStyle };
+            emptyTrash.Click += (_, _) => _dockApps.EmptyRecycleBinNow();
+            menu.Items.Add(emptyTrash);
+
+            menu.Items.Add(CreateMenuDivider());
+            var studioTrash = new MenuItem { Header = "Open GlassDock Studio...", Style = itemStyle };
+            studioTrash.Click += (_, _) => OpenStudioRequested?.Invoke();
+            menu.Items.Add(studioTrash);
+
+            OpenTrackedContextMenu(menu);
+            return;
+        }
+
+        if (item.Kind == DockItemKind.DownloadsFolder)
+        {
+            var openDl = new MenuItem { Header = "Open Downloads Folder", Style = itemStyle };
+            openDl.Click += (_, _) => _dockApps.OpenDownloadsFolder();
+            menu.Items.Add(openDl);
+
+            menu.Items.Add(CreateMenuDivider());
+            var studioDl = new MenuItem { Header = "Open GlassDock Studio...", Style = itemStyle };
+            studioDl.Click += (_, _) => OpenStudioRequested?.Invoke();
+            menu.Items.Add(studioDl);
+
+            OpenTrackedContextMenu(menu);
+            return;
+        }
+
+        if (item.Kind == DockItemKind.StudioShortcut)
+        {
+            var openStudio = new MenuItem { Header = "Open GlassDock Studio", Style = itemStyle };
+            openStudio.Click += (_, _) => OpenStudioRequested?.Invoke();
+            menu.Items.Add(openStudio);
+
+            var exitFromStudio = new MenuItem { Header = "Exit GlassDock", Style = itemStyle };
+            exitFromStudio.Click += (_, _) => ExitAppRequested?.Invoke();
+            menu.Items.Add(exitFromStudio);
+
+            OpenTrackedContextMenu(menu);
+            return;
+        }
 
         // If multiple windows are open for this app, let the user jump directly to any specific window
         if (item.WindowHandles.Count > 1)
@@ -761,40 +871,79 @@ public partial class DockWindow : Window
             return;
         }
 
+        DateTime nowUtc = DateTime.UtcNow;
+
         if (Win32Native.GetCursorPos(out var pt))
         {
             var source = PresentationSource.FromVisual(this);
             Matrix fromDevice = source?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
             Point cursorDip = fromDevice.Transform(new Point(pt.X, pt.Y));
 
-            bool atBottomEdge = cursorDip.Y >= SystemParameters.PrimaryScreenHeight - 5.0;
+            double bottomAnchor = _settings.Current.HideWindowsTaskbar
+                ? SystemParameters.PrimaryScreenHeight
+                : SystemParameters.WorkArea.Bottom;
             Rect pill = PillVisual.CurrentPillRect;
-            bool insidePill = cursorDip.X >= pill.Left && cursorDip.X <= pill.Right &&
-                              cursorDip.Y >= Top + pill.Top;
 
-            if (atBottomEdge || (!_isAutoHidden && insidePill))
+            // Generous macOS bottom-edge reveal zone across the full dock span (plus comfortable margins)
+            double revealLeft = pill.Width > 8 ? Math.Max(0.0, pill.Left - 80.0) : 0.0;
+            double revealRight = pill.Width > 8 ? Math.Min(SystemParameters.PrimaryScreenWidth, pill.Right + 80.0) : SystemParameters.PrimaryScreenWidth;
+            bool atBottomEdge = cursorDip.Y >= bottomAnchor - 4.0 &&
+                                cursorDip.X >= revealLeft &&
+                                cursorDip.X <= revealRight;
+
+            bool insidePill = pill.Width > 8 &&
+                              cursorDip.X >= pill.Left - 8.0 && cursorDip.X <= pill.Right + 8.0 &&
+                              cursorDip.Y >= Top + pill.Top - 16.0 && cursorDip.Y <= bottomAnchor;
+
+            if (atBottomEdge)
             {
                 _autoHideTriggerTime = DateTime.MinValue;
-                if (_isAutoHidden) SetAutoHidden(false);
+                if (_isAutoHidden)
+                {
+                    _revealGraceUntilUtc = nowUtc.AddMilliseconds(750);
+                    SetAutoHidden(false);
+                }
+                return;
+            }
+
+            if (!_isAutoHidden && insidePill)
+            {
+                _autoHideTriggerTime = DateTime.MinValue;
                 return;
             }
         }
 
-        Rect pillDip = PillVisual.CurrentPillRect;
-        var src = PresentationSource.FromVisual(this);
-        Matrix toDevice = src?.CompositionTarget?.TransformToDevice ?? Matrix.Identity;
-        Point pTl = toDevice.Transform(new Point(Left + pillDip.Left, Top + pillDip.Top));
-        Point pBr = toDevice.Transform(new Point(Left + pillDip.Right, Top + pillDip.Bottom));
-        var dockPixels = new Rect(pTl.X, pTl.Y, Math.Max(1, pBr.X - pTl.X), Math.Max(1, pBr.Y - pTl.Y));
+        // Keep freshly-revealed dock open briefly while user glides pointer up into an icon
+        if (!_isAutoHidden && nowUtc < _revealGraceUntilUtc)
+        {
+            _autoHideTriggerTime = DateTime.MinValue;
+            return;
+        }
 
-        bool shouldHide = WindowEnumerator.IsForegroundMaximizedOrOverlapping(dockPixels);
+        bool shouldHide;
+        if (_settings.Current.DockAlwaysAutoHide)
+        {
+            // Authentic macOS Auto-Hide: always glides below the bottom edge whenever pointer leaves the Dock
+            shouldHide = true;
+        }
+        else
+        {
+            // Smart Window Dodge mode: only hides when a foreground window is maximized or overlaps the Dock
+            Rect pillDip = PillVisual.CurrentPillRect;
+            var src = PresentationSource.FromVisual(this);
+            Matrix toDevice = src?.CompositionTarget?.TransformToDevice ?? Matrix.Identity;
+            Point pTl = toDevice.Transform(new Point(Left + pillDip.Left, Top + pillDip.Top));
+            Point pBr = toDevice.Transform(new Point(Left + pillDip.Right, Top + pillDip.Bottom));
+            var dockPixels = new Rect(pTl.X, pTl.Y, Math.Max(1, pBr.X - pTl.X), Math.Max(1, pBr.Y - pTl.Y));
+            shouldHide = WindowEnumerator.IsForegroundMaximizedOrOverlapping(dockPixels);
+        }
 
         if (shouldHide)
         {
             if (_autoHideTriggerTime == DateTime.MinValue)
-                _autoHideTriggerTime = DateTime.UtcNow;
+                _autoHideTriggerTime = nowUtc;
 
-            if ((DateTime.UtcNow - _autoHideTriggerTime).TotalMilliseconds >= _settings.Current.DockAutoHideDelayMs)
+            if ((nowUtc - _autoHideTriggerTime).TotalMilliseconds >= _settings.Current.DockAutoHideDelayMs)
                 SetAutoHidden(true);
         }
         else
@@ -809,7 +958,8 @@ public partial class DockWindow : Window
         if (_isAutoHidden == hidden) return;
         _isAutoHidden = hidden;
 
-        _autoHideSpring.Target = hidden ? (_settings.Current.DockIconSize + 44.0) : 0.0;
+        // Slide 100% below the bottom screen edge so zero pixels or drop shadow peek when hidden
+        _autoHideSpring.Target = hidden ? (_settings.Current.DockIconSize + 96.0) : 0.0;
         AttachRenderLoop();
     }
 

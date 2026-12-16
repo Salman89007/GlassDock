@@ -2,15 +2,20 @@ namespace GlassDock.Models;
 
 public sealed class AppSettings
 {
+    public int SettingsSchemaVersion { get; set; } = 2;
+
     // Dock Studio
     public bool DockEnabled { get; set; } = true;
     public double DockIconSize { get; set; } = 50.0;
-    public double DockMagnificationScale { get; set; } = 1.62;
-    public double DockMagnificationRadius { get; set; } = 2.6; // multiplier of icon size
-    public double DockIconSpacing { get; set; } = 8.0;
+    public double DockMagnificationScale { get; set; } = 1.65;
+    public double DockMagnificationRadius { get; set; } = 2.8; // multiplier of icon size
+    public double DockIconSpacing { get; set; } = 13.0;
+    public double DockMinWidthPercent { get; set; } = 58.0; // 0 (auto-fit) .. 85 (% of screen width)
+    public bool DockShowUtilityShelf { get; set; } = true;  // Downloads, Studio, live Recycle Bin
     public string DockPosition { get; set; } = "BottomCenter"; // BottomCenter, BottomLeft, BottomRight
-    public bool DockAutoHide { get; set; } = false;
-    public int DockAutoHideDelayMs { get; set; } = 320;
+    public bool DockAutoHide { get; set; } = true;
+    public bool DockAlwaysAutoHide { get; set; } = true; // True macOS auto-hide (always hide when pointer leaves)
+    public int DockAutoHideDelayMs { get; set; } = 340;
     public bool HideWindowsTaskbar { get; set; } = true;
 
     // Magic Lamp (Genie)
@@ -45,13 +50,17 @@ public sealed class AppSettings
     {
         return new AppSettings
         {
+            SettingsSchemaVersion = SettingsSchemaVersion,
             DockEnabled = DockEnabled,
             DockIconSize = DockIconSize,
             DockMagnificationScale = DockMagnificationScale,
             DockMagnificationRadius = DockMagnificationRadius,
             DockIconSpacing = DockIconSpacing,
+            DockMinWidthPercent = DockMinWidthPercent,
+            DockShowUtilityShelf = DockShowUtilityShelf,
             DockPosition = DockPosition,
             DockAutoHide = DockAutoHide,
+            DockAlwaysAutoHide = DockAlwaysAutoHide,
             DockAutoHideDelayMs = DockAutoHideDelayMs,
             HideWindowsTaskbar = HideWindowsTaskbar,
             MagicLampEnabled = MagicLampEnabled,

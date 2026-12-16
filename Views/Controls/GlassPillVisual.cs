@@ -24,9 +24,13 @@ public sealed class GlassPillVisual : FrameworkElement
 
     private static readonly Brush DragFillBrush = CreateFrozenBrush(Color.FromArgb(46, 96, 165, 250));
     private static readonly Pen DragPen = CreateFrozenPen(Color.FromArgb(200, 96, 165, 250), 2.0);
+    private static readonly Brush ShadowOuterBrush = CreateFrozenBrush(Color.FromArgb(26, 0, 0, 0));
+    private static readonly Brush ShadowMidBrush = CreateFrozenBrush(Color.FromArgb(44, 0, 0, 0));
+    private static readonly Brush ShadowInnerBrush = CreateFrozenBrush(Color.FromArgb(58, 0, 0, 0));
 
     public Rect CurrentPillRect => new(_pillLeft, _pillTop, Math.Max(0, _pillWidth), Math.Max(0, _pillHeight));
     public double CurrentCornerRadius => _cornerRadius;
+    public double CurrentHoverHeadroom => _hoverHeadroom;
 
     public void UpdatePalette(GlassPalette palette)
     {
@@ -104,6 +108,11 @@ public sealed class GlassPillVisual : FrameworkElement
 
         double r = Math.Min(_cornerRadius, Math.Min(_pillWidth, _pillHeight) * 0.5);
         var rect = new Rect(_pillLeft, _pillTop, _pillWidth, _pillHeight);
+
+        // 0. Lightweight multi-layer ambient drop shadow (avoids full-screen-width DropShadowEffect offscreen buffer)
+        dc.DrawRoundedRectangle(ShadowOuterBrush, null, new Rect(_pillLeft - 4, _pillTop + 4, _pillWidth + 8, _pillHeight + 8), r + 4, r + 4);
+        dc.DrawRoundedRectangle(ShadowMidBrush, null, new Rect(_pillLeft - 2, _pillTop + 3, _pillWidth + 4, _pillHeight + 5), r + 2, r + 2);
+        dc.DrawRoundedRectangle(ShadowInnerBrush, null, new Rect(_pillLeft - 1, _pillTop + 2, _pillWidth + 2, _pillHeight + 3), r + 1, r + 1);
 
         // 1. Main frosted glass surface + crisp 1px top-highlight border
         dc.DrawRoundedRectangle(_palette.SurfaceBrush, _borderPen, rect, r, r);

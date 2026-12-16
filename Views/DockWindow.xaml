@@ -11,7 +11,7 @@
         ShowActivated="False"
         ResizeMode="NoResize"
         AllowDrop="True"
-        Height="224"
+        Height="280"
         DragOver="OnDockDragOver"
         DragLeave="OnDockDragLeave"
         Drop="OnDockDrop">
@@ -131,11 +131,11 @@
                             </Image>
                         </Grid>
 
-                        <!-- Running / Active Indicator Dot -->
-                        <Border Height="4.5"
+                        <!-- Running / Active Pill Indicator (v2.2 Figma Redesign) -->
+                        <Border Height="4"
                                 Width="{Binding IndicatorWidth}"
                                 Margin="0,5,0,0"
-                                CornerRadius="2.25"
+                                CornerRadius="2"
                                 HorizontalAlignment="Center"
                                 Background="{Binding DataContext.IndicatorBrush, RelativeSource={RelativeSource AncestorType=Window}}"
                                 Opacity="{Binding IndicatorOpacity}" />
@@ -158,18 +158,14 @@
 
         <!-- GPU-Drawn Frosted Glass Pill Backdrop (expands smoothly with zero layout passes) -->
         <controls:GlassPillVisual x:Name="PillVisual"
-                                  MouseRightButtonUp="OnDockPillRightClick">
-            <controls:GlassPillVisual.Effect>
-                <DropShadowEffect BlurRadius="28" ShadowDepth="8" Opacity="0.48" Color="#000000" />
-            </controls:GlassPillVisual.Effect>
-        </controls:GlassPillVisual>
+                                  MouseRightButtonUp="OnDockPillRightClick" />
 
         <!-- Floating macOS-Style Hover Tooltip (positioned purely via GPU TranslateTransform) -->
         <Border x:Name="TooltipPill"
                 HorizontalAlignment="Left"
                 VerticalAlignment="Top"
-                Padding="12,5.5"
-                CornerRadius="9"
+                Padding="14,6"
+                CornerRadius="10"
                 Background="{Binding TooltipBackgroundBrush}"
                 BorderBrush="{Binding BorderBrush}"
                 BorderThickness="1"
@@ -198,7 +194,7 @@
             <ItemsControl x:Name="DockItemsControl"
                           ItemsSource="{Binding Items}"
                           ItemTemplate="{StaticResource DockItemTemplate}"
-                          Margin="14,14,14,7"
+                          Margin="24,14,24,8"
                           VerticalAlignment="Bottom"
                           Background="{x:Null}">
                 <ItemsControl.ItemsPanel>
