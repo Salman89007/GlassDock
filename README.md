@@ -1,62 +1,56 @@
-# GlassDock v2.2.0
+# GlassDock v3.0.0 — Pure Native Rust
 
-A lightweight, native **Windows 10/11** desktop application built with **C# and WPF (.NET 8)** combining a 60–120+ FPS macOS-style Liquid Glass **Floating Dock**, an authentic two-phase GPU **Magic Lamp (Genie)** minimize/restore animation, an OLED **Dynamic Island**, and a full **Windows 11 Mica/Fluent Desktop Studio** (`WPF-UI`).
-
----
-
-## What's New in v2.2.0
-
-- **Liquid Glass v2.2 UI Redesign (Designed in Figma):**
-  - Refreshed Dashboard Studio (`v2.2` accent badges, `#38BDF8` active navigation rail, `ENGINE LIVE` telemetry card, updated hero showcase & 5-icon live preview), elongated Liquid Glass Floating Dock with pill-shaped active app indicators, and refined OLED Dynamic Island proportions.
-- **Elongated macOS Dock Length & Right-Side Utility Shelf:**
-  - Configurable **Dock Length (`DockMinWidthPercent`, default `58%`)** with generous `24px` end padding and `13px` icon spacing for an authentic long macOS dock silhouette.
-  - Built-in right-side **Utility Shelf** separated by a glass divider: **Downloads**, **GlassDock Studio** (1-click access even with the Windows taskbar hidden), and a **live Recycle Bin** (auto-updates empty/full icons + right-click *Empty Recycle Bin*).
-- **True macOS Auto-Hide Feel:**
-  - Enabled by default (`Always Auto-Hide` mode): glides 100% off-screen when unused and springs back up instantaneously via a 50ms (20 Hz) bottom-edge trigger with a `750ms` reveal grace window.
-- **Bulletproof Complete Windows 10/11 Taskbar Hiding:**
-  - Combines `ABM_SETSTATE` (`ABS_AUTOHIDE`), `ShowWindow(SW_HIDE)` on `Shell_TrayWnd` + `Shell_SecondaryTrayWnd`, **`SPI_SETWORKAREA`** full-screen work-area reclamation, and a scoped **`SetWinEventHook` (`EVENT_OBJECT_SHOW`)** on `explorer.exe` so the taskbar never flashes or leaves a 2px bottom line—with crash-safe restoration of both AppBar state and WorkArea on exit.
-- **Desktop Overlay Stability Fixes:**
-  - Scoped WPF-UI Mica backdrop strictly to `MainWindow` (preventing Mica/grey bar bleed onto `DockWindow` and `IslandWindow`), wired Win32 `WM_NCHITTEST` (`HTTRANSPARENT`) click-through outside active pills, fixed initial pill layout alignment, and replaced full-width `DropShadowEffect` with lightweight direct ambient shadows.
+A blazing-fast, ultra-lightweight native **Windows 10/11** desktop experience rewritten from the ground up in **Pure Native Rust** (`windows` Win32/WinRT bindings + `tiny-skia` 2D vector compositor + `fontdue` typography). Combines a 60–120 FPS macOS-style Liquid Glass **Floating Dock**, an authentic two-phase **Magic Lamp (Genie)** minimize/restore warp, a pitch-black OLED **Dynamic Island**, and an **Obsidian Liquid Glass Desktop Studio** in a single tiny standalone executable with zero runtime dependencies.
 
 ---
 
-## Previous Release (v2.1.0)
+## What's New in v3.0.0 (Pure Native Rust Rewrite)
 
-- **Complete Windows Taskbar Hiding & Crash-Safe Recovery (`TaskbarAutoHideService`):**
-  - Automatically reclaims the reserved taskbar `WorkArea` (`ABM_SETSTATE` / `ABS_AUTOHIDE`) **and** hides `Shell_TrayWnd` + `Shell_SecondaryTrayWnd` (`SW_HIDE`) while the Dock is active—eliminating Windows 11's bottom grey auto-hide peek bar and preventing the native taskbar from popping up over the Dock.
-  - Crash-safe recovery marker (`taskbar-state.json`) and shutdown hooks (`OnExit`, `ProcessExit`, `SessionEnding`, unhandled exception handlers) guarantee the user's exact pre-GlassDock taskbar configuration is always restored.
-- **Zero Desktop Grey Bar / DWM Artifact Elimination:**
-  - Removed deprecated `DwmEnableBlurBehindWindow` calls on layered `AllowsTransparency` overlays and explicitly suppressed Windows 11 DWM non-client borders (`DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE`, `DWMWA_NCRENDERING_POLICY = DWMNCRP_DISABLED`), completely removing greyish rectangle/bar artifacts on Windows 10/11 desktops.
-- **Smart Auto-Tuck OLED Dynamic Island:**
-  - Deep pitch-black OLED capsule (`#040508`) now smoothly tucks into the top bezel when idle (so it never leaves a grey bar on desktop wallpaper or blocks maximized browser tabs) and glides down automatically on media playback, CoreAudio volume/mute changes, battery alerts, or touching the top-center screen edge. Optional *"Show Capsule When Idle"* toggle available in Studio.
-- **Refined Dock Physics, Hit-Testing & Context Menus:**
-  - Expanded pill-scoped hit-testing (`GlassPillVisual.HitTestCore`) tracks horizontal neighbor spreading and magnified icon headroom so outer icons never prematurely collapse on hover.
-  - Multi-window switcher in Dock icon right-click menus, direct right-click Studio/Quick-Settings menus on both the Dock pill and Dynamic Island (so Studio is always one click away even while the Windows taskbar & system tray are hidden), PerMonitorV2 DPI pixel accuracy, and `WindowsApps` alias matching (`wt.exe` ↔ `WindowsTerminal.exe`).
-- **Redesigned Fluent Desktop Studio (`WPF-UI`):**
-  - Refreshed hero showcase, live miniature desktop preview, smooth page transitions, and full high-contrast legibility across both **Dark** and **Light** Fluent themes.
+- **Zero Desktop Bars or DWM Artifacts — True Per-Pixel Alpha (`UpdateLayeredWindow`):**
+  - Replaced C# / WPF / .NET 8 with a 100% native Win32 compositor rendering directly into 32-bit premultiplied BGRA DIB sections (`CreateDIBSection` + `UpdateLayeredWindow` with `ULW_ALPHA` & `AC_SRC_ALPHA`).
+  - Every pixel outside the floating glass Dock pill, Dynamic Island capsule, and Magic Lamp mesh has `alpha = 0`, guaranteeing **zero solid grey/white bars**, **zero DWM non-client borders**, and **100% OS-level click-through** on Windows 10 and Windows 11.
+- **Tiny Footprint & Near-Zero Idle CPU:**
+  - Single native `GlassDock.exe` binary (~1.1 MB, no `.NET` runtime, no `WebView2`, no Electron).
+  - Adaptive Win32 message loop runs smoothly up to **120 FPS** during hover magnification, spring morphs, and Magic Lamp animations, then sleeps cleanly when idle for near-0% CPU usage and minimal working-set RAM.
+- **Elongated Liquid Glass macOS Floating Dock & Utility Shelf:**
+  - Configurable **Dock Length (`dock_min_width_percent`, default `58%`)** with generous end padding, crisp 1px specular top rim, frosted vertical gradient, ambient shadow, Gaussian-cosine hover magnification, horizontal neighbor spread, and launch bounce physics.
+  - Built-in right-side **Utility Shelf** separated by a glass divider: **Downloads**, **GlassDock Studio** (1-click access even with the Windows taskbar hidden), and a **live Recycle Bin** (auto-updating empty/full icon + right-click *Empty Recycle Bin*).
+  - **Drag & Drop Pinning** (`WM_DROPFILES` for `.exe` and `.lnk` shortcuts) and native Win32 context menus for window switching, pinning/unpinning, and quick toggles.
+- **True macOS Auto-Hide & Crash-Safe Windows Taskbar Hiding:**
+  - **Always Auto-Hide** mode glides 100% off-screen (clearing to `alpha = 0` so zero pixels peek) and springs back up instantaneously on bottom-edge cursor contact with a reveal grace window. Smart-dodge mode also available.
+  - Complete Windows 10/11 taskbar hiding (`ABM_SETSTATE` `ABS_AUTOHIDE`, `ShowWindow(SW_HIDE)` on `Shell_TrayWnd` + `Shell_SecondaryTrayWnd`, `SPI_SETWORKAREA` reclamation, and `SetWinEventHook` watchdog on `explorer.exe`) backed by crash-safe `taskbar-state.json` persistence, `Drop` cleanup, `WM_ENDSESSION` handling, and a panic hook (`TaskbarService::restore_from_panic()`).
+- **Two-Phase Magic Lamp (Genie) Minimize & Restore Animation:**
+  - Real-time cosine S-curve (`0.5 - 0.5 * cos(pi * t)`) scanline mesh warping captured window snapshots (`PrintWindow` + `DWMWA_EXTENDED_FRAME_BOUNDS`) smoothly into and out of the target dock icon, plus an interactive live preview button in Studio.
+- **OLED Dynamic Island:**
+  - Pitch-black hardware-style capsule (`#04060A`) driven by second-order damped springs (`DampedSpring`), smoothly morphing between auto-tucked idle, **Live Media** (WinRT GSMTC playback controls + animated 4-bar equalizer), **CoreAudio Volume/Mute HUD**, **Battery Alerts**, and an expanded clock/media/status card.
+- **Native Obsidian Liquid Glass Studio & System Tray:**
+  - Flicker-free native Win32 dark-titlebar settings dashboard (`1180×780` DIPs) featuring Dashboard & Live Telemetry, Dock Studio & Pinned Apps Manager, Dynamic Island controls, Appearance & Accent Swatches, and System & Updates—plus single-instance IPC and a native system tray icon.
 
 ---
 
-## Building & Publishing
+## Building from Source
 
 ### Prerequisites
 - Windows 10 (19041+) or Windows 11
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
+- [Rust stable toolchain](https://rustup.rs/) (`msvc` target)
 
-### Build locally
+### Check, Lint & Test
 ```powershell
-dotnet build -c Release
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
 
-### Publish standalone single-file `.exe`
+### Build Native Release Executable
 ```powershell
-dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+cargo build --release
 ```
 
 Standalone executable output:
 ```text
-bin/Release/net8.0-windows10.0.19041.0/win-x64/publish/GlassDock.exe
+target/release/GlassDock.exe
 ```
+
+Configuration is stored in `%APPDATA%\GlassDock\config_v3.json`.
 
 ---
 

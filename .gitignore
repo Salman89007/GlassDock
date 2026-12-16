@@ -1,23 +1,25 @@
-# .NET / Visual Studio / WPF
-bin/
-obj/
-.vs/
-*.user
-*.suo
-*.userosscache
-*.sln.docstates
-publish/
-artifacts/
+# Rust / Cargo
+/target/
+**/*.rs.bk
 
 # Build & Release outputs
 *.exe
 *.dll
 *.pdb
+*.lib
 !Assets/*.ico
 
-# Rider / VS Code
+# Legacy build artifacts
+bin/
+obj/
+publish/
+artifacts/
+
+# Editors / IDEs
 .idea/
 .vscode/
+*.swp
+*.swo
 
 # OS files
 Thumbs.db
